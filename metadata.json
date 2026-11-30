@@ -1,0 +1,6 @@
+{
+  "name": "FoxTV",
+  "description": "Android TV and mobile web browser engineered for seamless TV remote D-pad navigation, virtual pointer control, multi-tab browsing, tracker protection, and speed-dial bookmarks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

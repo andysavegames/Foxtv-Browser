@@ -1,0 +1,855 @@
+package com.example.ui.browser
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.BookmarkEntity
+import com.example.data.BrowserSettings
+import com.example.data.HistoryEntity
+import com.example.ui.theme.AuroraViolet
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.CrimsonAlert
+import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.EmberOrange
+import com.example.ui.theme.EmeraldSafe
+import com.example.ui.theme.MidnightSlate
+import com.example.ui.theme.ObsidianMidnight
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextSecondary
+import com.example.ui.tv.TvActionPill
+import com.example.ui.tv.TvFocusableSurface
+import com.example.ui.tv.TvIconButton
+import com.example.viewmodel.BrowserPanel
+import com.example.viewmodel.BrowserTab
+import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.RemoteNavMode
+import com.example.viewmodel.SearchEngine
+
+@Composable
+fun BrowserDrawerOverlay(
+    panel: BrowserPanel,
+    tabs: List<BrowserTab>,
+    activeTabId: String,
+    bookmarks: List<BookmarkEntity>,
+    history: List<HistoryEntity>,
+    settings: BrowserSettings,
+    showRemotePad: Boolean,
+    onClose: () -> Unit,
+    onSwitchPanel: (BrowserPanel) -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onNewTab: (Boolean) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onBookmarkCurrentPage: () -> Unit,
+    onDeleteBookmark: (Long) -> Unit,
+    onDeleteHistoryItem: (Long) -> Unit,
+    onClearHistory: () -> Unit,
+    onSetRemoteNavMode: (RemoteNavMode) -> Unit,
+    onSetCursorSpeed: (CursorSpeed) -> Unit,
+    onSetSearchEngine: (SearchEngine) -> Unit,
+    onSetDesktopMode: (Boolean) -> Unit,
+    onSetTrackerShield: (Boolean) -> Unit,
+    onAdjustZoom: (Int) -> Unit,
+    onToggleRemotePad: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visible = panel != BrowserPanel.NONE
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianMidnight.copy(alpha = 0.68f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClose,
+                ),
+        ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally(initialOffsetX = { it }),
+                exit = slideOutHorizontally(targetOffsetX = { it }),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                val closeFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(panel) {
+                    if (panel != BrowserPanel.NONE) {
+                        runCatching { closeFocusRequester.requestFocus() }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .widthIn(min = 320.dp, max = 430.dp)
+                        .fillMaxWidth(0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .testTag("browser_panel_${panel.name.lowercase()}"),
+                    color = MidnightSlate,
+                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shadowElevation = 20.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(20.dp),
+                    ) {
+                        // Panel Header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = when (panel) {
+                                    BrowserPanel.TABS -> stringResource(R.string.panel_tabs)
+                                    BrowserPanel.BOOKMARKS -> stringResource(R.string.panel_bookmarks)
+                                    BrowserPanel.HISTORY -> stringResource(R.string.panel_history)
+                                    BrowserPanel.SETTINGS -> stringResource(R.string.panel_settings)
+                                    BrowserPanel.REMOTE_GUIDE -> stringResource(R.string.panel_remote_guide)
+                                    BrowserPanel.NONE -> ""
+                                },
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            TvIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.close_panel),
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .focusRequester(closeFocusRequester)
+                                    .testTag("panel_close_button"),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Quick Section Switcher Bar (TV D-pad friendly tabs)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PanelTabChip(
+                                icon = Icons.Rounded.Tab,
+                                contentDescription = stringResource(R.string.panel_tabs),
+                                selected = panel == BrowserPanel.TABS,
+                                onClick = { onSwitchPanel(BrowserPanel.TABS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PanelTabChip(
+                                icon = Icons.Rounded.Bookmark,
+                                contentDescription = stringResource(R.string.panel_bookmarks),
+                                selected = panel == BrowserPanel.BOOKMARKS,
+                                onClick = { onSwitchPanel(BrowserPanel.BOOKMARKS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PanelTabChip(
+                                icon = Icons.Rounded.History,
+                                contentDescription = stringResource(R.string.panel_history),
+                                selected = panel == BrowserPanel.HISTORY,
+                                onClick = { onSwitchPanel(BrowserPanel.HISTORY) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PanelTabChip(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.panel_settings),
+                                selected = panel == BrowserPanel.SETTINGS,
+                                onClick = { onSwitchPanel(BrowserPanel.SETTINGS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PanelTabChip(
+                                icon = Icons.Rounded.Gamepad,
+                                contentDescription = stringResource(R.string.panel_remote_guide),
+                                selected = panel == BrowserPanel.REMOTE_GUIDE,
+                                onClick = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Panel Body
+                        when (panel) {
+                            BrowserPanel.TABS -> TabsPanelContent(
+                                tabs = tabs,
+                                activeTabId = activeTabId,
+                                onSelectTab = onSelectTab,
+                                onCloseTab = onCloseTab,
+                                onNewTab = onNewTab,
+                            )
+                            BrowserPanel.BOOKMARKS -> BookmarksPanelContent(
+                                bookmarks = bookmarks,
+                                onOpenUrl = onOpenUrl,
+                                onBookmarkCurrentPage = onBookmarkCurrentPage,
+                                onDeleteBookmark = onDeleteBookmark,
+                            )
+                            BrowserPanel.HISTORY -> HistoryPanelContent(
+                                history = history,
+                                onOpenUrl = onOpenUrl,
+                                onDeleteHistoryItem = onDeleteHistoryItem,
+                                onClearHistory = onClearHistory,
+                            )
+                            BrowserPanel.SETTINGS -> SettingsPanelContent(
+                                settings = settings,
+                                showRemotePad = showRemotePad,
+                                onSetRemoteNavMode = onSetRemoteNavMode,
+                                onSetCursorSpeed = onSetCursorSpeed,
+                                onSetSearchEngine = onSetSearchEngine,
+                                onSetDesktopMode = onSetDesktopMode,
+                                onSetTrackerShield = onSetTrackerShield,
+                                onAdjustZoom = onAdjustZoom,
+                                onToggleRemotePad = onToggleRemotePad,
+                                onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
+                            )
+                            BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent()
+                            BrowserPanel.NONE -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelTabChip(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvFocusableSurface(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        selected = selected,
+        shape = RoundedCornerShape(14.dp),
+        containerColor = ElevatedSlate.copy(alpha = 0.7f),
+        focusedContainerColor = EmberOrange.copy(alpha = 0.25f),
+        focusBorderColor = EmberOrange,
+        focusedScale = 1.06f,
+    ) { isFocused ->
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = when {
+                isFocused -> Color.White
+                selected -> EmberOrange
+                else -> TextSecondary
+            },
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun TabsPanelContent(
+    tabs: List<BrowserTab>,
+    activeTabId: String,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onNewTab: (Boolean) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TvActionPill(
+                label = stringResource(R.string.new_tab),
+                icon = Icons.Rounded.Add,
+                onClick = { onNewTab(false) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("panel_new_tab_button"),
+            )
+            TvActionPill(
+                label = stringResource(R.string.new_private_tab),
+                icon = Icons.Rounded.VisibilityOff,
+                onClick = { onNewTab(true) },
+                focusColor = AuroraViolet,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("panel_new_private_tab_button"),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                val isSelected = tab.id == activeTabId
+                val focusColor = if (tab.isPrivate) AuroraViolet else EmberOrange
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvFocusableSurface(
+                        onClick = { onSelectTab(tab.id) },
+                        selected = isSelected,
+                        focusBorderColor = focusColor,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { _ ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (tab.isPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = focusColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tab.title.ifBlank { "New Tab" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (tab.isHome) "Speed Dial Home" else tab.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    TvIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close tab ${tab.title}",
+                        onClick = { onCloseTab(tab.id) },
+                        tint = TextSecondary,
+                        focusColor = CrimsonAlert,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarksPanelContent(
+    bookmarks: List<BookmarkEntity>,
+    onOpenUrl: (String) -> Unit,
+    onBookmarkCurrentPage: () -> Unit,
+    onDeleteBookmark: (Long) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TvActionPill(
+            label = stringResource(R.string.add_current_bookmark),
+            icon = Icons.Rounded.Bookmark,
+            onClick = onBookmarkCurrentPage,
+            focusColor = SolarAmber,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("panel_add_bookmark_button"),
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (bookmarks.isEmpty()) {
+            EmptyStateBlock(
+                icon = Icons.Rounded.Bookmark,
+                title = stringResource(R.string.empty_bookmarks_title),
+                subtitle = stringResource(R.string.empty_bookmarks_subtitle),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(bookmarks, key = { it.id }) { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TvFocusableSurface(
+                            onClick = { onOpenUrl(item.url) },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { _ ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(Color(item.accentColorArgb), RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = item.monogram,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = runCatching { Uri.parse(item.url).host }.getOrNull() ?: item.url,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        TvIconButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete bookmark ${item.title}",
+                            onClick = { onDeleteBookmark(item.id) },
+                            focusColor = CrimsonAlert,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPanelContent(
+    history: List<HistoryEntity>,
+    onOpenUrl: (String) -> Unit,
+    onDeleteHistoryItem: (Long) -> Unit,
+    onClearHistory: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (history.isNotEmpty()) {
+            TvActionPill(
+                label = stringResource(R.string.clear_history),
+                icon = Icons.Rounded.DeleteOutline,
+                onClick = onClearHistory,
+                focusColor = CrimsonAlert,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("panel_clear_history_button"),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        if (history.isEmpty()) {
+            EmptyStateBlock(
+                icon = Icons.Rounded.History,
+                title = stringResource(R.string.empty_history_title),
+                subtitle = stringResource(R.string.empty_history_subtitle),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(history, key = { it.id }) { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TvFocusableSurface(
+                            onClick = { onOpenUrl(item.url) },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { _ ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = item.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        TvIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Remove history item",
+                            onClick = { onDeleteHistoryItem(item.id) },
+                            focusColor = CrimsonAlert,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPanelContent(
+    settings: BrowserSettings,
+    showRemotePad: Boolean,
+    onSetRemoteNavMode: (RemoteNavMode) -> Unit,
+    onSetCursorSpeed: (CursorSpeed) -> Unit,
+    onSetSearchEngine: (SearchEngine) -> Unit,
+    onSetDesktopMode: (Boolean) -> Unit,
+    onSetTrackerShield: (Boolean) -> Unit,
+    onAdjustZoom: (Int) -> Unit,
+    onToggleRemotePad: () -> Unit,
+    onOpenRemoteGuide: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            SectionLabel("TV Remote Navigation Mode")
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvActionPill(
+                    label = "Virtual Cursor",
+                    icon = Icons.Rounded.Mouse,
+                    selected = settings.remoteNavMode == RemoteNavMode.CURSOR,
+                    onClick = { onSetRemoteNavMode(RemoteNavMode.CURSOR) },
+                    modifier = Modifier.weight(1f),
+                )
+                TvActionPill(
+                    label = "D-Pad Scroll",
+                    icon = Icons.Rounded.SwapVert,
+                    selected = settings.remoteNavMode == RemoteNavMode.DPAD_SCROLL,
+                    onClick = { onSetRemoteNavMode(RemoteNavMode.DPAD_SCROLL) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item {
+            SectionLabel("Cursor Glide Speed")
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CursorSpeed.entries.forEach { speed ->
+                    TvActionPill(
+                        label = speed.label,
+                        selected = settings.cursorSpeed == speed,
+                        onClick = { onSetCursorSpeed(speed) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsToggleRow(
+                icon = Icons.Rounded.DesktopWindows,
+                title = "Widescreen TV Desktop Mode",
+                subtitle = "Load full desktop layouts suited for large TV displays",
+                checked = settings.desktopMode,
+                onToggle = { onSetDesktopMode(!settings.desktopMode) },
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                icon = Icons.Rounded.Shield,
+                title = "Tracking Protection Shield",
+                subtitle = "Block ad trackers and analytics scripts automatically",
+                checked = settings.trackerShieldEnabled,
+                accentColor = EmeraldSafe,
+                onToggle = { onSetTrackerShield(!settings.trackerShieldEnabled) },
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                icon = Icons.Rounded.Gamepad,
+                title = "On-Screen TV Remote Pad",
+                subtitle = "Show floating D-pad buttons for phone or emulator testing",
+                checked = showRemotePad,
+                onToggle = onToggleRemotePad,
+            )
+        }
+
+        item {
+            SectionLabel("TV Text Scale (${settings.textZoomPercent}%)")
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TvIconButton(
+                    icon = Icons.Rounded.Remove,
+                    contentDescription = "Decrease text size",
+                    onClick = { onAdjustZoom(-10) },
+                )
+                Text(
+                    text = "${settings.textZoomPercent}%",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TvIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = "Increase text size",
+                    onClick = { onAdjustZoom(10) },
+                )
+            }
+        }
+
+        item {
+            SectionLabel("Default Search Engine")
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchEngine.entries.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { engine ->
+                            TvActionPill(
+                                label = engine.label,
+                                selected = settings.searchEngine == engine,
+                                onClick = { onSetSearchEngine(engine) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            TvActionPill(
+                label = "View TV Remote Shortcuts Guide",
+                icon = Icons.Rounded.Gamepad,
+                onClick = onOpenRemoteGuide,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    accentColor: Color = EmberOrange,
+) {
+    TvFocusableSurface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) { _ ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) accentColor else TextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = ObsidianMidnight,
+                    checkedTrackColor = accentColor,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteGuideContent() {
+    val shortcuts = listOf(
+        "D-Pad Arrows" to "Move focus across toolbar & Speed Dial, glide the Virtual Cursor on web pages, or scroll in D-Pad mode.",
+        "Center / OK / Enter" to "Activate focused buttons, open bookmarks, or click links & video players under the Virtual Cursor.",
+        "Push Cursor to Top Edge" to "Press Up at the top of any webpage to seamlessly jump focus back into the browser toolbar.",
+        "Menu Button" to "Open TV Browser Settings, Tabs, Bookmarks, and History from anywhere.",
+        "Search Key" to "Jump straight into the Address & Search Bar to type a URL or query.",
+        "Channel Up / Down" to "Quick-scroll the current webpage up or down by half a screen.",
+        "Back Button" to "Close menus, exit fullscreen video, navigate browser history back, or return to Speed Dial Home.",
+    )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(shortcuts) { (keyLabel, description) ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ElevatedSlate.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = keyLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EmberOrange,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = TextSecondary,
+    )
+}
+
+@Composable
+private fun EmptyStateBlock(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(42.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+        )
+    }
+}

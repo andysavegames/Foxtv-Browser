@@ -1,0 +1,88 @@
+package com.example.viewmodel
+
+import com.example.data.BookmarkEntity
+import com.example.data.BrowserSettings
+import com.example.data.HistoryEntity
+import java.util.UUID
+
+enum class SearchEngine(val label: String, val searchUrlTemplate: String) {
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+    GOOGLE("Google", "https://www.google.com/search?q=%s"),
+    WIKIPEDIA("Wikipedia", "https://en.wikipedia.org/w/index.php?search=%s"),
+    BING("Bing", "https://www.bing.com/search?q=%s"),
+}
+
+enum class RemoteNavMode(val label: String) {
+    CURSOR("Virtual Cursor"),
+    DPAD_SCROLL("D-Pad Scroll & Links"),
+}
+
+enum class CursorSpeed(val label: String, val stepFraction: Float) {
+    SLOW("Precise", 0.022f),
+    NORMAL("Balanced", 0.036f),
+    FAST("Swift", 0.055f),
+}
+
+enum class BrowserPanel {
+    NONE,
+    TABS,
+    BOOKMARKS,
+    HISTORY,
+    SETTINGS,
+    REMOTE_GUIDE,
+}
+
+data class BrowserTab(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "New Tab",
+    val url: String = "",
+    val isHome: Boolean = true,
+    val isPrivate: Boolean = false,
+    val progress: Int = 0,
+    val isLoading: Boolean = false,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val isSecure: Boolean = true,
+    val blockedTrackers: Int = 0,
+)
+
+data class BrowserUiState(
+    val tabs: List<BrowserTab> = listOf(BrowserTab()),
+    val activeTabId: String = "",
+    val addressInput: String = "",
+    val isEditingAddress: Boolean = false,
+    val activePanel: BrowserPanel = BrowserPanel.NONE,
+    val bookmarks: List<BookmarkEntity> = emptyList(),
+    val recentHistory: List<HistoryEntity> = emptyList(),
+    val settings: BrowserSettings = BrowserSettings(),
+    val cursorXFraction: Float = 0.5f,
+    val cursorYFraction: Float = 0.45f,
+    val isWebFocused: Boolean = false,
+    val showRemotePad: Boolean = false,
+    val statusBanner: String? = null,
+) {
+    val activeTab: BrowserTab
+        get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+
+    val isCurrentPageBookmarked: Boolean
+        get() {
+            val currentUrl = activeTab.url.trimEnd('/')
+            if (currentUrl.isEmpty() || activeTab.isHome) return false
+            return bookmarks.any { it.url.trimEnd('/').equals(currentUrl, ignoreCase = true) }
+        }
+}
+
+sealed interface WebCommand {
+    val tabId: String
+
+    data class LoadUrl(override val tabId: String, val url: String) : WebCommand
+    data class GoBack(override val tabId: String) : WebCommand
+    data class GoForward(override val tabId: String) : WebCommand
+    data class Reload(override val tabId: String) : WebCommand
+    data class StopLoading(override val tabId: String) : WebCommand
+    data class ClickAt(override val tabId: String, val xFraction: Float, val yFraction: Float) : WebCommand
+    data class ScrollBy(override val tabId: String, val dx: Int, val dy: Int) : WebCommand
+    data class FocusNextLink(override val tabId: String) : WebCommand
+    data class FocusPrevLink(override val tabId: String) : WebCommand
+    data class ClickFocusedLink(override val tabId: String) : WebCommand
+}

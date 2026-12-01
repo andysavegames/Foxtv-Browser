@@ -74,6 +74,7 @@ import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.InstalledExtensionUi
+import com.example.gecko.TvMemoryProfile
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonAlert
@@ -108,6 +109,7 @@ fun BrowserDrawerOverlay(
     history: List<HistoryEntity>,
     downloads: List<DownloadUiItem>,
     isAbdmInstalled: Boolean,
+    memoryProfile: TvMemoryProfile,
     settings: BrowserSettings,
     installedExtensions: List<InstalledExtensionUi>,
     installingExtensionKeys: Set<String>,
@@ -366,6 +368,7 @@ fun BrowserDrawerOverlay(
                             )
                             BrowserPanel.SETTINGS -> SettingsPanelContent(
                                 settings = settings,
+                                memoryProfile = memoryProfile,
                                 showRemotePad = showRemotePad,
                                 onSetRemoteNavMode = onSetRemoteNavMode,
                                 onSetCursorSpeed = onSetCursorSpeed,
@@ -683,6 +686,7 @@ private fun HistoryPanelContent(
 @Composable
 private fun SettingsPanelContent(
     settings: BrowserSettings,
+    memoryProfile: TvMemoryProfile,
     showRemotePad: Boolean,
     onSetRemoteNavMode: (RemoteNavMode) -> Unit,
     onSetCursorSpeed: (CursorSpeed) -> Unit,
@@ -699,6 +703,39 @@ private fun SettingsPanelContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item(key = "settings_tv_memory_profile") {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ElevatedSlate.copy(alpha = 0.78f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (memoryProfile.isLowRamMode) EmeraldSafe.copy(alpha = 0.45f) else BorderSubtle,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = if (memoryProfile.isLowRamMode) {
+                            "Low-RAM TV Mode Active"
+                        } else {
+                            "Standard TV Performance Mode"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (memoryProfile.isLowRamMode) EmeraldSafe else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${memoryProfile.totalRamMb} MB RAM • Up to ${memoryProfile.maxLiveTabs} live tabs with auto-hibernation" +
+                            if (memoryProfile.isLowRamMode) " • In-process uBlock" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                }
+            }
+        }
+
         item {
             SectionLabel("TV Remote Navigation Mode")
             Spacer(modifier = Modifier.height(8.dp))

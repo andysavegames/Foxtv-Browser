@@ -49,6 +49,7 @@ import com.example.viewmodel.PendingDownloadRequest
 import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.WebCommand
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.PanZoomController
@@ -67,6 +68,8 @@ fun GeckoBrowserViewport(
     cursorYFraction: Float,
     isWebFocused: Boolean,
     isFullscreenVideo: Boolean,
+    maxLiveTabs: Int,
+    memoryTrimEvents: StateFlow<Int>,
     webFocusRequester: FocusRequester,
     webCommands: SharedFlow<WebCommand>,
     onWebFocusChanged: (Boolean) -> Unit,
@@ -98,9 +101,10 @@ fun GeckoBrowserViewport(
     val latestActiveTab by rememberUpdatedState(activeTab)
     val latestNavMode by rememberUpdatedState(remoteNavMode)
 
-    val sessionPool = remember(geckoRuntime) {
+    val sessionPool = remember(geckoRuntime, maxLiveTabs) {
         GeckoSessionPool(
             runtime = geckoRuntime,
+            maxLiveSessions = maxLiveTabs,
             callbacks = object : GeckoSessionCallbacks {
                 override fun onPageStart(tabId: String, url: String) = onPageStarted(tabId, url)
                 override fun onPageStop(tabId: String, success: Boolean) = onPageStopped(tabId)
@@ -148,6 +152,19 @@ fun GeckoBrowserViewport(
     // Pause background sessions when Home is displayed or tabs switch to prevent OOM kills
     LaunchedEffect(activeTab.id, activeTab.isHome) {
         sessionPool.setActiveTab(if (activeTab.isHome) null else activeTab.id)
+    }
+
+    // Hibernate all background tabs immediately when Android 9 TV reports memory pressure
+    LaunchedEffect(memoryTrimEvents, sessionPool) {
+        var first = true
+        memoryTrimEvents.collect {
+            if (first) {
+                first = false
+            } else {
+                val keepTabId = if (latestActiveTab.isHome) null else latestActiveTab.id
+                sessionPool.hibernateBackgroundTabs(keepTabId)
+            }
+        }
     }
 
     // Apply live desktop mode, tracking shield, and font scaling updates

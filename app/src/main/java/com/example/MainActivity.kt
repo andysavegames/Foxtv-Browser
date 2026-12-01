@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,16 +14,25 @@ import com.example.data.BrowserRepository
 import com.example.downloads.FoxDownloadManager
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoRuntimeHolder
+import com.example.gecko.TvMemoryProfile
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
 import com.example.viewmodel.BrowserViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.mozilla.geckoview.GeckoRuntime
 
 class MainActivity : ComponentActivity() {
 
+    private val memoryProfile: TvMemoryProfile by lazy {
+        GeckoRuntimeHolder.getMemoryProfile(applicationContext)
+    }
+
     private val geckoRuntime: GeckoRuntime by lazy {
         GeckoRuntimeHolder.getOrCreate(applicationContext)
     }
+
+    private val _memoryTrimEvents = MutableStateFlow(0)
 
     private val browserViewModel: BrowserViewModel by viewModels {
         val db = BrowserDatabase.getInstance(applicationContext)
@@ -49,6 +59,8 @@ class MainActivity : ComponentActivity() {
             FoxTvTheme {
                 BrowserScreen(
                     geckoRuntime = geckoRuntime,
+                    memoryProfile = memoryProfile,
+                    memoryTrimEvents = _memoryTrimEvents.asStateFlow(),
                     viewModel = browserViewModel,
                     onExitApp = { finish() },
                 )
@@ -59,6 +71,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            _memoryTrimEvents.value += 1
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

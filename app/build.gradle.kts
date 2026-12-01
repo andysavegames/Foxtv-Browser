@@ -12,14 +12,20 @@ android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
+  val targetAbi: String? = providers.gradleProperty("targetAbi").orNull?.takeIf { it.isNotBlank() }
+
   defaultConfig {
     applicationId = "com.aistudio.foxtv.rkwmpx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "2.1"
+    versionCode = 4
+    versionName = "2.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  androidResources {
+    localeFilters += listOf("en")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -46,7 +52,11 @@ android {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       ndk {
-        abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        if (targetAbi != null) {
+          abiFilters += listOf(targetAbi)
+        } else {
+          abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
       }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -54,7 +64,11 @@ android {
     }
     debug {
       ndk {
-        abiFilters += listOf("x86_64", "arm64-v8a")
+        if (targetAbi != null) {
+          abiFilters += listOf(targetAbi)
+        } else {
+          abiFilters += listOf("x86_64", "arm64-v8a")
+        }
       }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

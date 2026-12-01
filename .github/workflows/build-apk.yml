@@ -10,7 +10,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -52,12 +52,28 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Build 32-bit Android 9 TV APK (armeabi-v7a)
+        run: |
+          mkdir -p dist
+          gradle :app:assembleDebug -PtargetAbi=armeabi-v7a --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
 
-      - name: Upload FoxTV APK artifact
+      - name: Build 64-bit Android TV APK (arm64-v8a)
+        run: |
+          gradle :app:assembleDebug -PtargetAbi=arm64-v8a --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
+          ls -lh dist/
+
+      - name: Upload 32-bit Android 9 TV APK (armeabi-v7a)
         uses: actions/upload-artifact@v6
         with:
-          name: FoxTV-AndroidTV-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: FoxTV-Android9-TV-32bit-armeabi-v7a
+          path: dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
+          if-no-files-found: error
+
+      - name: Upload 64-bit Android TV APK (arm64-v8a)
+        uses: actions/upload-artifact@v6
+        with:
+          name: FoxTV-AndroidTV-64bit-arm64-v8a
+          path: dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
           if-no-files-found: error

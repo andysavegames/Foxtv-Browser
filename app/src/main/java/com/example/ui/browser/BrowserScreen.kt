@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.gecko.TvMemoryProfile
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.MidnightSlate
 import com.example.ui.theme.ObsidianMidnight
@@ -42,11 +43,14 @@ import com.example.ui.tv.OnScreenRemotePad
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.RemoteNavMode
+import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
 
 @Composable
 fun BrowserScreen(
     geckoRuntime: GeckoRuntime,
+    memoryProfile: TvMemoryProfile,
+    memoryTrimEvents: StateFlow<Int>,
     viewModel: BrowserViewModel,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -209,6 +213,8 @@ fun BrowserScreen(
                     cursorYFraction = state.cursorYFraction,
                     isWebFocused = state.isWebFocused,
                     isFullscreenVideo = state.isFullscreenVideo,
+                    maxLiveTabs = memoryProfile.maxLiveTabs,
+                    memoryTrimEvents = memoryTrimEvents,
                     webFocusRequester = webFocusRequester,
                     webCommands = viewModel.webCommands,
                     onWebFocusChanged = viewModel::setWebFocused,
@@ -355,6 +361,7 @@ fun BrowserScreen(
             history = state.recentHistory,
             downloads = state.downloads,
             isAbdmInstalled = state.isAbdmInstalled,
+            memoryProfile = memoryProfile,
             settings = state.settings,
             installedExtensions = state.installedExtensions,
             installingExtensionKeys = state.installingExtensionKeys,

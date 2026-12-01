@@ -31,16 +31,21 @@ interface GeckoSessionCallbacks {
 }
 
 /**
- * Maintains one live GeckoSession per open browser tab, caches SessionState for automatic
- * crash/OOM recovery (onCrash/onKill), and pauses inactive background sessions to conserve RAM.
+ * Maintains live GeckoSessions per tab with low-RAM Android TV memory management:
+ * - Caps concurrent live GeckoSessions (2 on low-RAM TVs, 4 on high-RAM devices) via LRU hibernation.
+ * - Saves SessionState snapshots before hibernating background tabs and transparently restores them on revisit.
+ * - Responds to Android onTrimMemory callbacks to immediately reclaim background tab RAM.
+ * - Automatically recovers sessions after onCrash / onKill.
  */
 class GeckoSessionPool(
     private val runtime: GeckoRuntime,
+    private val maxLiveSessions: Int,
     private val callbacks: GeckoSessionCallbacks,
 ) {
     private val sessions = mutableMapOf<String, GeckoSession>()
     private val savedStates = mutableMapOf<String, GeckoSession.SessionState>()
     private val lastUrls = mutableMapOf<String, String>()
+    private val lastAccessedMs = mutableMapOf<String, Long>()
 
     fun getOrCreate(
         tabId: String,
@@ -48,25 +53,79 @@ class GeckoSessionPool(
         desktopMode: Boolean,
         trackerShieldEnabled: Boolean,
     ): GeckoSession {
+        lastAccessedMs[tabId] = System.currentTimeMillis()
         val existing = sessions[tabId]
         if (existing != null) {
             if (!existing.isOpen) {
                 runCatching { existing.open(runtime) }
             }
+            enforceSessionLimit(protectedTabId = tabId)
             return existing
         }
-        return createSession(tabId, isPrivate, desktopMode, trackerShieldEnabled).also {
-            sessions[tabId] = it
+
+        val created = createSession(tabId, isPrivate, desktopMode, trackerShieldEnabled)
+        sessions[tabId] = created
+
+        // Transparently restore a previously hibernated tab's full state
+        val cachedState = savedStates[tabId]
+        val cachedUrl = lastUrls[tabId]
+        if (cachedState != null) {
+            runCatching { created.restoreState(cachedState) }
+        } else if (!cachedUrl.isNullOrBlank()) {
+            runCatching { created.loadUri(cachedUrl) }
         }
+
+        enforceSessionLimit(protectedTabId = tabId)
+        return created
     }
 
     fun get(tabId: String): GeckoSession? = sessions[tabId]
 
     fun setActiveTab(activeTabId: String?) {
+        if (activeTabId != null) {
+            lastAccessedMs[activeTabId] = System.currentTimeMillis()
+        }
         sessions.forEach { (id, session) ->
             if (session.isOpen) {
                 session.setActive(id == activeTabId)
             }
+        }
+        enforceSessionLimit(protectedTabId = activeTabId)
+    }
+
+    /**
+     * Hibernates all inactive background tabs (preserving their SessionState/URL)
+     * when Android signals memory pressure via onTrimMemory.
+     */
+    fun hibernateBackgroundTabs(activeTabId: String?) {
+        val victims = sessions.keys.filter { it != activeTabId }
+        victims.forEach { tabId ->
+            sessions.remove(tabId)?.let { session ->
+                runCatching {
+                    session.setActive(false)
+                    session.close()
+                }
+            }
+        }
+    }
+
+    private fun enforceSessionLimit(protectedTabId: String?) {
+        val cap = maxLiveSessions.coerceAtLeast(1)
+        if (sessions.size <= cap) return
+        val candidates = sessions.keys
+            .filter { it != protectedTabId }
+            .sortedBy { lastAccessedMs[it] ?: 0L }
+
+        var toClose = sessions.size - cap
+        for (tabId in candidates) {
+            if (toClose <= 0) break
+            sessions.remove(tabId)?.let { session ->
+                runCatching {
+                    session.setActive(false)
+                    session.close()
+                }
+            }
+            toClose--
         }
     }
 
@@ -89,10 +148,11 @@ class GeckoSessionPool(
     fun retainOnly(aliveTabIds: Set<String>) {
         val stale = sessions.keys.filterNot { it in aliveTabIds }
         stale.forEach { tabId ->
-            sessions.remove(tabId)?.close()
-            savedStates.remove(tabId)
-            lastUrls.remove(tabId)
+            sessions.remove(tabId)?.let { runCatching { it.close() } }
         }
+        savedStates.keys.retainAll(aliveTabIds)
+        lastUrls.keys.retainAll(aliveTabIds)
+        lastAccessedMs.keys.retainAll(aliveTabIds)
     }
 
     fun closeAll() {
@@ -100,6 +160,7 @@ class GeckoSessionPool(
         sessions.clear()
         savedStates.clear()
         lastUrls.clear()
+        lastAccessedMs.clear()
     }
 
     private fun recoverDeadSession(tabId: String, session: GeckoSession) {

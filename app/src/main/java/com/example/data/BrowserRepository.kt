@@ -140,6 +140,8 @@ class BrowserRepository(
     suspend fun setRemoteNavMode(mode: RemoteNavMode) = preferences.setRemoteNavMode(mode)
     suspend fun setCursorSpeed(speed: CursorSpeed) = preferences.setCursorSpeed(speed)
     suspend fun setTextZoom(percent: Int) = preferences.setTextZoom(percent)
+    suspend fun setUblockAutoInstallCompleted(completed: Boolean) =
+        preferences.setUblockAutoInstallCompleted(completed)
 
     private fun extractHost(url: String): String {
         return runCatching { Uri.parse(url).host?.removePrefix("www.") }

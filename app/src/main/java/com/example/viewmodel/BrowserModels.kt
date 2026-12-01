@@ -3,6 +3,8 @@ package com.example.viewmodel
 import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
+import com.example.gecko.ExtensionInstallPrompt
+import com.example.gecko.InstalledExtensionUi
 import java.util.UUID
 
 enum class SearchEngine(val label: String, val searchUrlTemplate: String) {
@@ -25,6 +27,7 @@ enum class CursorSpeed(val label: String, val stepFraction: Float) {
 
 enum class BrowserPanel {
     NONE,
+    EXTENSIONS,
     TABS,
     BOOKMARKS,
     HISTORY,
@@ -55,6 +58,11 @@ data class BrowserUiState(
     val bookmarks: List<BookmarkEntity> = emptyList(),
     val recentHistory: List<HistoryEntity> = emptyList(),
     val settings: BrowserSettings = BrowserSettings(),
+    val installedExtensions: List<InstalledExtensionUi> = emptyList(),
+    val installingExtensionKeys: Set<String> = emptySet(),
+    val pendingExtensionPrompt: ExtensionInstallPrompt? = null,
+    val extensionError: String? = null,
+    val isFullscreenVideo: Boolean = false,
     val cursorXFraction: Float = 0.5f,
     val cursorYFraction: Float = 0.45f,
     val isWebFocused: Boolean = false,
@@ -63,6 +71,9 @@ data class BrowserUiState(
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+
+    val activeExtensionsCount: Int
+        get() = installedExtensions.count { it.enabled }
 
     val isCurrentPageBookmarked: Boolean
         get() {
@@ -85,4 +96,5 @@ sealed interface WebCommand {
     data class FocusNextLink(override val tabId: String) : WebCommand
     data class FocusPrevLink(override val tabId: String) : WebCommand
     data class ClickFocusedLink(override val tabId: String) : WebCommand
+    data class ExitFullscreen(override val tabId: String) : WebCommand
 }

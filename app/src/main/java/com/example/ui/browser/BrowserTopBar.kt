@@ -1,8 +1,5 @@
 package com.example.ui.browser
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
@@ -87,6 +85,7 @@ import com.example.viewmodel.RemoteNavMode
 fun BrowserTopBar(
     activeTab: BrowserTab,
     tabCount: Int,
+    activeExtensionsCount: Int,
     addressInput: String,
     isEditingAddress: Boolean,
     isBookmarked: Boolean,
@@ -219,6 +218,13 @@ fun BrowserTopBar(
                             modifier = Modifier.testTag("nav_bookmark_button"),
                         )
 
+                        ExtensionsBadgeButton(
+                            activeCount = activeExtensionsCount,
+                            focusColor = accentColor,
+                            onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                            modifier = Modifier.testTag("nav_extensions_button"),
+                        )
+
                         TabCountButton(
                             tabCount = tabCount,
                             focusColor = accentColor,
@@ -267,6 +273,12 @@ fun BrowserTopBar(
                                 onSubmit = onSubmitAddress,
                                 onMoveDownToWeb = onMoveFocusToWeb,
                                 modifier = Modifier.weight(1f),
+                            )
+                            ExtensionsBadgeButton(
+                                activeCount = activeExtensionsCount,
+                                focusColor = accentColor,
+                                onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                modifier = Modifier.testTag("nav_extensions_button"),
                             )
                             TabCountButton(
                                 tabCount = tabCount,
@@ -352,28 +364,30 @@ fun BrowserTopBar(
                 }
             }
 
-            // Loading progress indicator bar
-            AnimatedVisibility(
-                visible = activeTab.isLoading && activeTab.progress in 1..99,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            // Fixed 3.dp slot so GeckoView's SurfaceView never resizes between loading and idle states
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                LinearProgressIndicator(
-                    progress = { (activeTab.progress / 100f).coerceIn(0.05f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp),
-                    color = accentColor,
-                    trackColor = ElevatedSlate,
-                )
-            }
-            if (!activeTab.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(BorderSubtle.copy(alpha = 0.5f)),
-                )
+                if (activeTab.isLoading && activeTab.progress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { (activeTab.progress / 100f).coerceIn(0.05f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp),
+                        color = accentColor,
+                        trackColor = ElevatedSlate,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(BorderSubtle.copy(alpha = 0.5f)),
+                    )
+                }
             }
         }
     }
@@ -624,6 +638,56 @@ private fun TabCountButton(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionsBadgeButton(
+    activeCount: Int,
+    focusColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvFocusableSurface(
+        onClick = onClick,
+        modifier = modifier.size(48.dp),
+        selected = activeCount > 0,
+        shape = CircleShape,
+        containerColor = if (activeCount > 0) EmeraldSafe.copy(alpha = 0.16f) else ElevatedSlate.copy(alpha = 0.85f),
+        focusedContainerColor = focusColor.copy(alpha = 0.25f),
+        focusBorderColor = if (activeCount > 0) EmeraldSafe else focusColor,
+        focusedScale = 1.1f,
+    ) { isFocused ->
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.Extension,
+                contentDescription = stringResource(R.string.nav_extensions),
+                tint = when {
+                    isFocused -> Color.White
+                    activeCount > 0 -> EmeraldSafe
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(22.dp),
+            )
+            if (activeCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = EmeraldSafe,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(16.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (activeCount > 9) "9+" else "$activeCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MidnightSlate,
+                        )
+                    }
                 }
             }
         }

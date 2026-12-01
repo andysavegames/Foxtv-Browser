@@ -21,6 +21,7 @@ data class BrowserSettings(
     val remoteNavMode: RemoteNavMode = RemoteNavMode.CURSOR,
     val cursorSpeed: CursorSpeed = CursorSpeed.NORMAL,
     val textZoomPercent: Int = 105,
+    val ublockAutoInstallCompleted: Boolean = false,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -31,6 +32,7 @@ class BrowserPreferences(private val context: Context) {
         val REMOTE_NAV_MODE = stringPreferencesKey("remote_nav_mode")
         val CURSOR_SPEED = stringPreferencesKey("cursor_speed")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
+        val UBLOCK_AUTO_INSTALLED = booleanPreferencesKey("ublock_auto_installed")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -47,6 +49,7 @@ class BrowserPreferences(private val context: Context) {
                 ?.let { runCatching { CursorSpeed.valueOf(it) }.getOrNull() }
                 ?: CursorSpeed.NORMAL,
             textZoomPercent = (prefs[Keys.TEXT_ZOOM] ?: 105).coerceIn(75, 160),
+            ublockAutoInstallCompleted = prefs[Keys.UBLOCK_AUTO_INSTALLED] ?: false,
         )
     }
 
@@ -72,5 +75,9 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setTextZoom(percent: Int) {
         context.browserDataStore.edit { it[Keys.TEXT_ZOOM] = percent.coerceIn(75, 160) }
+    }
+
+    suspend fun setUblockAutoInstallCompleted(completed: Boolean) {
+        context.browserDataStore.edit { it[Keys.UBLOCK_AUTO_INSTALLED] = completed }
     }
 }

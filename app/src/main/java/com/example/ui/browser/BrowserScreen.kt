@@ -1,9 +1,5 @@
 package com.example.ui.browser
 
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -22,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +33,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.EmberOrange
@@ -48,9 +42,11 @@ import com.example.ui.tv.OnScreenRemotePad
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.RemoteNavMode
+import org.mozilla.geckoview.GeckoRuntime
 
 @Composable
 fun BrowserScreen(
+    geckoRuntime: GeckoRuntime,
     viewModel: BrowserViewModel,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -62,17 +58,17 @@ fun BrowserScreen(
     val webFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    // Full-screen HTML5 video state
-    var customVideoView by remember { mutableStateOf<View?>(null) }
-    var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
-
     // Double-back to exit protection on Android TV
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val pressBackAgainText = stringResource(R.string.press_back_again_exit)
 
     // Move focus to webpage automatically when leaving Home for a website
     LaunchedEffect(activeTab.id, activeTab.isHome) {
-        if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE && !state.isEditingAddress) {
+        if (!activeTab.isHome &&
+            state.activePanel == BrowserPanel.NONE &&
+            !state.isEditingAddress &&
+            state.pendingExtensionPrompt == null
+        ) {
             runCatching { webFocusRequester.requestFocus() }
         }
     }
@@ -80,10 +76,11 @@ fun BrowserScreen(
     // Unified TV Remote Back key stack
     BackHandler {
         when {
-            customVideoView != null -> {
-                customVideoCallback?.onCustomViewHidden()
-                customVideoView = null
-                customVideoCallback = null
+            state.pendingExtensionPrompt != null -> {
+                state.pendingExtensionPrompt?.onRespond(false, false)
+            }
+            state.isFullscreenVideo -> {
+                viewModel.exitFullscreenVideo()
             }
             state.activePanel != BrowserPanel.NONE -> {
                 viewModel.closePanel()
@@ -152,96 +149,108 @@ fun BrowserScreen(
             },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            BrowserTopBar(
-                activeTab = activeTab,
-                tabCount = state.tabs.size,
-                addressInput = state.addressInput,
-                isEditingAddress = state.isEditingAddress,
-                isBookmarked = state.isCurrentPageBookmarked,
-                remoteNavMode = state.settings.remoteNavMode,
-                trackerShieldEnabled = state.settings.trackerShieldEnabled,
-                showRemotePad = state.showRemotePad,
-                toolbarFocusRequester = toolbarFocusRequester,
-                onAddressInputChange = viewModel::updateAddressInput,
-                onStartEditingAddress = { viewModel.setEditingAddress(true) },
-                onCancelEditingAddress = { viewModel.setEditingAddress(false) },
-                onSubmitAddress = { query ->
-                    viewModel.submitAddress(query)
-                },
-                onBack = viewModel::goBack,
-                onForward = viewModel::goForward,
-                onReloadOrStop = viewModel::reloadOrStop,
-                onHome = viewModel::navigateHome,
-                onToggleMode = viewModel::toggleRemoteNavMode,
-                onToggleBookmark = viewModel::toggleBookmarkForCurrentPage,
-                onOpenPanel = viewModel::openPanel,
-                onToggleRemotePad = viewModel::toggleRemotePad,
-                onMoveFocusToWeb = {
-                    runCatching { webFocusRequester.requestFocus() }
-                },
-            )
+            if (!state.isFullscreenVideo) {
+                BrowserTopBar(
+                    activeTab = activeTab,
+                    tabCount = state.tabs.size,
+                    activeExtensionsCount = state.activeExtensionsCount,
+                    addressInput = state.addressInput,
+                    isEditingAddress = state.isEditingAddress,
+                    isBookmarked = state.isCurrentPageBookmarked,
+                    remoteNavMode = state.settings.remoteNavMode,
+                    trackerShieldEnabled = state.settings.trackerShieldEnabled,
+                    showRemotePad = state.showRemotePad,
+                    toolbarFocusRequester = toolbarFocusRequester,
+                    onAddressInputChange = viewModel::updateAddressInput,
+                    onStartEditingAddress = { viewModel.setEditingAddress(true) },
+                    onCancelEditingAddress = { viewModel.setEditingAddress(false) },
+                    onSubmitAddress = viewModel::submitAddress,
+                    onBack = viewModel::goBack,
+                    onForward = viewModel::goForward,
+                    onReloadOrStop = viewModel::reloadOrStop,
+                    onHome = viewModel::navigateHome,
+                    onToggleMode = viewModel::toggleRemoteNavMode,
+                    onToggleBookmark = viewModel::toggleBookmarkForCurrentPage,
+                    onOpenPanel = viewModel::openPanel,
+                    onToggleRemotePad = viewModel::toggleRemotePad,
+                    onMoveFocusToWeb = {
+                        runCatching { webFocusRequester.requestFocus() }
+                    },
+                )
+            }
 
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize(),
             ) {
+                // Keep GeckoBrowserViewport persistently mounted so live tabs survive Home visits
+                // and LoadUrl commands emitted from Home or TopBar are never missed.
+                GeckoBrowserViewport(
+                    geckoRuntime = geckoRuntime,
+                    tabs = state.tabs,
+                    activeTab = activeTab,
+                    desktopMode = state.settings.desktopMode,
+                    trackerShieldEnabled = state.settings.trackerShieldEnabled,
+                    textZoomPercent = state.settings.textZoomPercent,
+                    remoteNavMode = state.settings.remoteNavMode,
+                    cursorXFraction = state.cursorXFraction,
+                    cursorYFraction = state.cursorYFraction,
+                    isWebFocused = state.isWebFocused,
+                    isFullscreenVideo = state.isFullscreenVideo,
+                    webFocusRequester = webFocusRequester,
+                    webCommands = viewModel.webCommands,
+                    onWebFocusChanged = viewModel::setWebFocused,
+                    onMoveCursor = viewModel::moveCursor,
+                    onCursorClick = viewModel::triggerCursorClick,
+                    onScrollWeb = viewModel::scrollWeb,
+                    onFocusNextLink = viewModel::focusNextWebLink,
+                    onFocusPrevLink = viewModel::focusPrevWebLink,
+                    onClickFocusedLink = viewModel::clickFocusedWebLink,
+                    onRequestToolbarFocus = {
+                        runCatching { toolbarFocusRequester.requestFocus() }
+                    },
+                    onPageStarted = viewModel::onPageStarted,
+                    onPageStopped = viewModel::onPageStopped,
+                    onLocationChanged = viewModel::onLocationChanged,
+                    onProgressChanged = viewModel::onProgressChanged,
+                    onSecurityChanged = viewModel::onSecurityChanged,
+                    onTitleReceived = viewModel::onTitleReceived,
+                    onCanGoBackChanged = { tabId, canBack ->
+                        viewModel.onNavigationHistoryUpdated(tabId, canGoBack = canBack)
+                    },
+                    onCanGoForwardChanged = { tabId, canFwd ->
+                        viewModel.onNavigationHistoryUpdated(tabId, canGoForward = canFwd)
+                    },
+                    onFullscreenChanged = viewModel::onFullscreenChanged,
+                    onTrackerBlocked = viewModel::onTrackerBlocked,
+                    onRequestNewTab = { url, isPrivate ->
+                        viewModel.createNewTab(isPrivate = isPrivate, initialUrl = url)
+                    },
+                    onSessionRecovered = viewModel::onSessionRecovered,
+                    onLoadError = viewModel::onLoadError,
+                )
+
                 if (activeTab.isHome) {
                     HomeSpeedDialScreen(
                         isPrivate = activeTab.isPrivate,
                         bookmarks = state.bookmarks,
                         recentHistory = state.recentHistory,
                         selectedEngine = state.settings.searchEngine,
+                        activeExtensionsCount = state.activeExtensionsCount,
                         onOpenUrl = viewModel::openUrlInActiveTab,
                         onFocusSearchBar = { viewModel.setEditingAddress(true) },
                         onSelectSearchEngine = viewModel::setSearchEngine,
                         onNewPrivateTab = { viewModel.createNewTab(isPrivate = true) },
                         onOpenPanel = viewModel::openPanel,
                     )
-                } else {
-                    WebBrowserViewport(
-                        tabs = state.tabs,
-                        activeTab = activeTab,
-                        desktopMode = state.settings.desktopMode,
-                        trackerShieldEnabled = state.settings.trackerShieldEnabled,
-                        textZoomPercent = state.settings.textZoomPercent,
-                        remoteNavMode = state.settings.remoteNavMode,
-                        cursorXFraction = state.cursorXFraction,
-                        cursorYFraction = state.cursorYFraction,
-                        isWebFocused = state.isWebFocused,
-                        webFocusRequester = webFocusRequester,
-                        webCommands = viewModel.webCommands,
-                        onWebFocusChanged = viewModel::setWebFocused,
-                        onMoveCursor = viewModel::moveCursor,
-                        onCursorClick = viewModel::triggerCursorClick,
-                        onScrollWeb = viewModel::scrollWeb,
-                        onFocusNextLink = viewModel::focusNextWebLink,
-                        onFocusPrevLink = viewModel::focusPrevWebLink,
-                        onClickFocusedLink = viewModel::clickFocusedWebLink,
-                        onRequestToolbarFocus = {
-                            runCatching { toolbarFocusRequester.requestFocus() }
-                        },
-                        onPageStarted = viewModel::onPageStarted,
-                        onPageFinished = viewModel::onPageFinished,
-                        onProgressChanged = viewModel::onProgressChanged,
-                        onTitleReceived = viewModel::onTitleReceived,
-                        onTrackerBlocked = viewModel::onTrackerBlocked,
-                        onShowFullscreenVideo = { view, callback ->
-                            customVideoView = view
-                            customVideoCallback = callback
-                        },
-                        onHideFullscreenVideo = {
-                            customVideoView = null
-                            customVideoCallback = null
-                        },
-                    )
                 }
             }
         }
 
-        // Collapsible floating On-Screen Remote Pad for testing TV controls on phones/emulators
+        // Collapsible floating On-Screen Remote Pad for phone/emulator TV testing
         AnimatedVisibility(
-            visible = state.showRemotePad && customVideoView == null,
+            visible = state.showRemotePad && !state.isFullscreenVideo,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -323,7 +332,7 @@ fun BrowserScreen(
             )
         }
 
-        // Slide-out TV Navigation Drawer (Tabs, Bookmarks, History, Settings, Remote Guide)
+        // Slide-out TV Drawer (Extensions, Tabs, Bookmarks, History, Settings, Remote Guide)
         BrowserDrawerOverlay(
             panel = state.activePanel,
             tabs = state.tabs,
@@ -331,6 +340,9 @@ fun BrowserScreen(
             bookmarks = state.bookmarks,
             history = state.recentHistory,
             settings = state.settings,
+            installedExtensions = state.installedExtensions,
+            installingExtensionKeys = state.installingExtensionKeys,
+            extensionError = state.extensionError,
             showRemotePad = state.showRemotePad,
             onClose = {
                 viewModel.closePanel()
@@ -348,6 +360,13 @@ fun BrowserScreen(
             onDeleteBookmark = viewModel::deleteBookmark,
             onDeleteHistoryItem = viewModel::deleteHistoryItem,
             onClearHistory = viewModel::clearHistory,
+            onInstallFeaturedExtension = viewModel::installFeaturedExtension,
+            onInstallCustomExtension = viewModel::installCustomExtension,
+            onToggleExtensionEnabled = viewModel::setExtensionEnabled,
+            onToggleExtensionPrivate = viewModel::setExtensionAllowedInPrivate,
+            onOpenExtensionOptions = viewModel::openExtensionOptions,
+            onUninstallExtension = viewModel::uninstallExtension,
+            onDismissExtensionError = viewModel::clearExtensionError,
             onSetRemoteNavMode = viewModel::setRemoteNavMode,
             onSetCursorSpeed = viewModel::setCursorSpeed,
             onSetSearchEngine = viewModel::setSearchEngine,
@@ -357,7 +376,12 @@ fun BrowserScreen(
             onToggleRemotePad = viewModel::toggleRemotePad,
         )
 
-        // Subtle floating status pill toast
+        // TV-Native Extension Permission Approval Modal
+        state.pendingExtensionPrompt?.let { prompt ->
+            ExtensionPermissionDialog(prompt = prompt)
+        }
+
+        // Floating status pill toast
         AnimatedVisibility(
             visible = state.statusBanner != null,
             enter = fadeIn(),
@@ -380,38 +404,6 @@ fun BrowserScreen(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     )
                 }
-            }
-        }
-
-        // Full-Screen HTML5 Video Host Overlay
-        customVideoView?.let { videoView ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
-            ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        FrameLayout(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        }
-                    },
-                    update = { container ->
-                        container.removeAllViews()
-                        (videoView.parent as? ViewGroup)?.removeView(videoView)
-                        container.addView(
-                            videoView,
-                            FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            ),
-                        )
-                    },
-                )
             }
         }
     }

@@ -38,4 +38,21 @@
     <string name="press_back_again_exit">Press Back again to exit FoxTV</string>
     <string name="bookmark_added">Pinned to Speed Dial</string>
     <string name="bookmark_removed">Removed from Bookmarks</string>
+    <string name="nav_extensions">Extensions</string>
+    <string name="panel_extensions">Firefox Extensions</string>
+    <string name="extensions_installed_section">Installed Add-ons</string>
+    <string name="extensions_featured_section">Featured for Android TV</string>
+    <string name="extensions_custom_section">Install Custom AMO or .xpi URL</string>
+    <string name="extensions_custom_hint">Enter AMO slug (e.g. darkreader) or .xpi URL…</string>
+    <string name="extensions_install_button">Install Add-on</string>
+    <string name="extensions_installing">Installing…</string>
+    <string name="extensions_installed_badge">Installed</string>
+    <string name="extensions_open_options">Options</string>
+    <string name="extensions_allow_private">Allow in Private Tabs</string>
+    <string name="extensions_empty_title">No extensions installed yet</string>
+    <string name="extensions_empty_subtitle">Install uBlock Origin or SponsorBlock below, or enter any Mozilla Add-ons URL.</string>
+    <string name="extension_prompt_title">Install Firefox Extension?</string>
+    <string name="extension_prompt_allow">Allow &amp; Install</string>
+    <string name="extension_prompt_cancel">Cancel</string>
+    <string name="gecko_engine_badge">Gecko Engine</string>
 </resources>

@@ -10,11 +10,18 @@ import androidx.activity.viewModels
 import com.example.data.BrowserDatabase
 import com.example.data.BrowserPreferences
 import com.example.data.BrowserRepository
+import com.example.gecko.GeckoExtensionManager
+import com.example.gecko.GeckoRuntimeHolder
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
 import com.example.viewmodel.BrowserViewModel
+import org.mozilla.geckoview.GeckoRuntime
 
 class MainActivity : ComponentActivity() {
+
+    private val geckoRuntime: GeckoRuntime by lazy {
+        GeckoRuntimeHolder.getOrCreate(applicationContext)
+    }
 
     private val browserViewModel: BrowserViewModel by viewModels {
         val db = BrowserDatabase.getInstance(applicationContext)
@@ -23,7 +30,8 @@ class MainActivity : ComponentActivity() {
             historyDao = db.historyDao(),
             preferences = BrowserPreferences(applicationContext),
         )
-        BrowserViewModel.factory(repository)
+        val extensionManager = GeckoExtensionManager(geckoRuntime)
+        BrowserViewModel.factory(repository, extensionManager)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +45,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             FoxTvTheme {
                 BrowserScreen(
+                    geckoRuntime = geckoRuntime,
                     viewModel = browserViewModel,
                     onExitApp = { finish() },
                 )

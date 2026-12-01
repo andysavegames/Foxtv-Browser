@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mouse
@@ -69,6 +70,8 @@ import com.example.R
 import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
+import com.example.gecko.FeaturedExtension
+import com.example.gecko.InstalledExtensionUi
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonAlert
@@ -97,6 +100,9 @@ fun BrowserDrawerOverlay(
     bookmarks: List<BookmarkEntity>,
     history: List<HistoryEntity>,
     settings: BrowserSettings,
+    installedExtensions: List<InstalledExtensionUi>,
+    installingExtensionKeys: Set<String>,
+    extensionError: String?,
     showRemotePad: Boolean,
     onClose: () -> Unit,
     onSwitchPanel: (BrowserPanel) -> Unit,
@@ -108,6 +114,13 @@ fun BrowserDrawerOverlay(
     onDeleteBookmark: (Long) -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
     onClearHistory: () -> Unit,
+    onInstallFeaturedExtension: (FeaturedExtension) -> Unit,
+    onInstallCustomExtension: (String) -> Unit,
+    onToggleExtensionEnabled: (String, Boolean) -> Unit,
+    onToggleExtensionPrivate: (String, Boolean) -> Unit,
+    onOpenExtensionOptions: (InstalledExtensionUi) -> Unit,
+    onUninstallExtension: (String) -> Unit,
+    onDismissExtensionError: () -> Unit,
     onSetRemoteNavMode: (RemoteNavMode) -> Unit,
     onSetCursorSpeed: (CursorSpeed) -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
@@ -179,6 +192,7 @@ fun BrowserDrawerOverlay(
                         ) {
                             Text(
                                 text = when (panel) {
+                                    BrowserPanel.EXTENSIONS -> stringResource(R.string.panel_extensions)
                                     BrowserPanel.TABS -> stringResource(R.string.panel_tabs)
                                     BrowserPanel.BOOKMARKS -> stringResource(R.string.panel_bookmarks)
                                     BrowserPanel.HISTORY -> stringResource(R.string.panel_history)
@@ -204,8 +218,15 @@ fun BrowserDrawerOverlay(
                         // Quick Section Switcher Bar (TV D-pad friendly tabs)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            PanelTabChip(
+                                icon = Icons.Rounded.Extension,
+                                contentDescription = stringResource(R.string.panel_extensions),
+                                selected = panel == BrowserPanel.EXTENSIONS,
+                                onClick = { onSwitchPanel(BrowserPanel.EXTENSIONS) },
+                                modifier = Modifier.weight(1f),
+                            )
                             PanelTabChip(
                                 icon = Icons.Rounded.Tab,
                                 contentDescription = stringResource(R.string.panel_tabs),
@@ -249,6 +270,18 @@ fun BrowserDrawerOverlay(
 
                         // Panel Body
                         when (panel) {
+                            BrowserPanel.EXTENSIONS -> ExtensionsPanelContent(
+                                installedExtensions = installedExtensions,
+                                installingKeys = installingExtensionKeys,
+                                extensionError = extensionError,
+                                onInstallFeatured = onInstallFeaturedExtension,
+                                onInstallCustom = onInstallCustomExtension,
+                                onToggleEnabled = onToggleExtensionEnabled,
+                                onTogglePrivate = onToggleExtensionPrivate,
+                                onOpenOptions = onOpenExtensionOptions,
+                                onUninstall = onUninstallExtension,
+                                onDismissError = onDismissExtensionError,
+                            )
                             BrowserPanel.TABS -> TabsPanelContent(
                                 tabs = tabs,
                                 activeTabId = activeTabId,

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
@@ -76,6 +77,7 @@ fun HomeSpeedDialScreen(
     bookmarks: List<BookmarkEntity>,
     recentHistory: List<HistoryEntity>,
     selectedEngine: SearchEngine,
+    activeExtensionsCount: Int,
     onOpenUrl: (String) -> Unit,
     onFocusSearchBar: () -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
@@ -190,7 +192,7 @@ fun HomeSpeedDialScreen(
                                             )
                                             Text(
                                                 text = stringResource(
-                                                    if (isPrivate) R.string.private_browsing_badge else R.string.tv_ready_badge
+                                                    if (isPrivate) R.string.private_browsing_badge else R.string.gecko_engine_badge
                                                 ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (isPrivate) AuroraViolet else EmeraldSafe,
@@ -290,6 +292,21 @@ fun HomeSpeedDialScreen(
                                     focusColor = accentColor,
                                     containerColor = MidnightSlate.copy(alpha = 0.85f),
                                     modifier = Modifier.testTag("engine_chip_${engine.name.lowercase()}"),
+                                )
+                            }
+                            item {
+                                TvActionPill(
+                                    label = if (activeExtensionsCount > 0) {
+                                        "Extensions ($activeExtensionsCount)"
+                                    } else {
+                                        "Extensions"
+                                    },
+                                    icon = Icons.Rounded.Extension,
+                                    selected = activeExtensionsCount > 0,
+                                    onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                    focusColor = EmeraldSafe,
+                                    containerColor = MidnightSlate.copy(alpha = 0.85f),
+                                    modifier = Modifier.testTag("home_extensions_chip"),
                                 )
                             }
                             item {

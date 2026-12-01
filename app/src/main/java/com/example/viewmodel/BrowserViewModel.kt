@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.BrowserRepository
+import com.example.gecko.FeaturedExtension
+import com.example.gecko.GeckoExtensionManager
+import com.example.gecko.InstalledExtensionUi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,11 +16,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class BrowserViewModel(
     private val repository: BrowserRepository,
+    private val extensionManager: GeckoExtensionManager,
 ) : ViewModel() {
 
     private val initialTab = BrowserTab()
@@ -53,6 +58,39 @@ class BrowserViewModel(
                 _uiState.update { it.copy(settings = settings) }
             }
         }
+        viewModelScope.launch {
+            extensionManager.extensions.collect { items ->
+                _uiState.update { it.copy(installedExtensions = items) }
+            }
+        }
+        viewModelScope.launch {
+            extensionManager.installingKeys.collect { keys ->
+                _uiState.update { it.copy(installingExtensionKeys = keys) }
+            }
+        }
+        viewModelScope.launch {
+            extensionManager.pendingPrompt.collect { prompt ->
+                _uiState.update { it.copy(pendingExtensionPrompt = prompt) }
+            }
+        }
+        viewModelScope.launch {
+            extensionManager.errorMessage.collect { err ->
+                _uiState.update { it.copy(extensionError = err) }
+            }
+        }
+        // Auto-install uBlock Origin on first launch once persisted preferences load
+        viewModelScope.launch {
+            val initialSettings = repository.settings.first()
+            extensionManager.autoInstallUblockIfNeeded(
+                alreadyCompleted = initialSettings.ublockAutoInstallCompleted,
+                onCompleted = {
+                    viewModelScope.launch {
+                        repository.setUblockAutoInstallCompleted(true)
+                    }
+                },
+                onStatus = { msg -> showStatus(msg) },
+            )
+        }
     }
 
     fun submitAddress(rawInput: String) {
@@ -74,7 +112,8 @@ class BrowserViewModel(
                             isHome = false,
                             isLoading = true,
                             progress = 15,
-                            isSecure = url.startsWith("https://", ignoreCase = true),
+                            isSecure = url.startsWith("https://", ignoreCase = true) ||
+                                url.startsWith("moz-extension://", ignoreCase = true),
                             blockedTrackers = 0,
                         )
                     } else tab
@@ -108,6 +147,7 @@ class BrowserViewModel(
                 addressInput = "",
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
+                isFullscreenVideo = false,
                 isWebFocused = false,
             )
         }
@@ -121,7 +161,7 @@ class BrowserViewModel(
         _uiState.update { state ->
             state.copy(
                 isEditingAddress = editing,
-                addressInput = if (editing) state.activeTab.url else state.activeTab.url,
+                addressInput = state.activeTab.url,
             )
         }
     }
@@ -153,6 +193,12 @@ class BrowserViewModel(
         }
     }
 
+    fun exitFullscreenVideo() {
+        val tab = _uiState.value.activeTab
+        _webCommands.tryEmit(WebCommand.ExitFullscreen(tab.id))
+        _uiState.update { it.copy(isFullscreenVideo = false) }
+    }
+
     fun createNewTab(isPrivate: Boolean = false, initialUrl: String? = null) {
         val newTab = BrowserTab(
             title = if (isPrivate) "Private Tab" else "New Tab",
@@ -160,6 +206,9 @@ class BrowserViewModel(
             isHome = initialUrl.isNullOrBlank(),
             isPrivate = isPrivate,
             isLoading = !initialUrl.isNullOrBlank(),
+            isSecure = initialUrl.isNullOrBlank() ||
+                initialUrl.startsWith("https://", ignoreCase = true) ||
+                initialUrl.startsWith("moz-extension://", ignoreCase = true),
         )
         _uiState.update { state ->
             state.copy(
@@ -168,6 +217,7 @@ class BrowserViewModel(
                 addressInput = newTab.url,
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
+                isFullscreenVideo = false,
                 isWebFocused = !newTab.isHome,
             )
         }
@@ -185,6 +235,7 @@ class BrowserViewModel(
                 addressInput = target.url,
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
+                isFullscreenVideo = false,
             )
         }
     }
@@ -208,11 +259,15 @@ class BrowserViewModel(
                 tabs = remaining,
                 activeTabId = nextActive.id,
                 addressInput = nextActive.url,
+                isFullscreenVideo = false,
             )
         }
     }
 
     fun openPanel(panel: BrowserPanel) {
+        if (panel == BrowserPanel.EXTENSIONS) {
+            extensionManager.refreshInstalledExtensions()
+        }
         _uiState.update { state ->
             val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
             state.copy(activePanel = next, isEditingAddress = false)
@@ -221,6 +276,56 @@ class BrowserViewModel(
 
     fun closePanel() {
         _uiState.update { it.copy(activePanel = BrowserPanel.NONE) }
+    }
+
+    // Firefox Extension Management Actions
+    fun installFeaturedExtension(featured: FeaturedExtension) {
+        extensionManager.installExtension(
+            rawInput = featured.xpiUrl,
+            trackingKey = featured.id,
+            onSuccess = { msg -> showStatus(msg) },
+            onFailure = { msg -> showStatus(msg) },
+        )
+    }
+
+    fun installCustomExtension(rawInput: String) {
+        extensionManager.installExtension(
+            rawInput = rawInput,
+            trackingKey = "custom_install",
+            onSuccess = { msg -> showStatus(msg) },
+            onFailure = { msg -> showStatus(msg) },
+        )
+    }
+
+    fun setExtensionEnabled(extensionId: String, enabled: Boolean) {
+        extensionManager.setExtensionEnabled(extensionId, enabled) { msg ->
+            showStatus(msg)
+        }
+    }
+
+    fun setExtensionAllowedInPrivate(extensionId: String, allowed: Boolean) {
+        extensionManager.setAllowedInPrivate(extensionId, allowed) { msg ->
+            showStatus(msg)
+        }
+    }
+
+    fun uninstallExtension(extensionId: String) {
+        extensionManager.uninstallExtension(extensionId) { msg ->
+            showStatus(msg)
+        }
+    }
+
+    fun openExtensionOptions(extension: InstalledExtensionUi) {
+        val optionsUrl = extension.optionsPageUrl
+        if (optionsUrl.isNullOrBlank()) {
+            showStatus("${extension.name} has no options page")
+            return
+        }
+        createNewTab(isPrivate = false, initialUrl = optionsUrl)
+    }
+
+    fun clearExtensionError() {
+        extensionManager.clearError()
     }
 
     fun toggleBookmarkForCurrentPage() {
@@ -313,8 +418,7 @@ class BrowserViewModel(
     }
 
     /**
-     * Moves the virtual TV cursor and returns true if the cursor hit the top edge while moving up
-     * (signaling the UI to shift focus back up to the browser toolbar).
+     * Moves the virtual TV cursor and returns true if the cursor hit the top edge while moving up.
      */
     fun moveCursor(dxSign: Int, dySign: Int, repeatBoost: Float = 1f): Boolean {
         val state = _uiState.value
@@ -322,7 +426,6 @@ class BrowserViewModel(
         val currentX = state.cursorXFraction
         val currentY = state.cursorYFraction
 
-        // If already pinned to top edge and pressing UP, transfer focus to toolbar
         if (dySign < 0 && currentY <= 0.02f) {
             return true
         }
@@ -337,7 +440,6 @@ class BrowserViewModel(
             )
         }
 
-        // Smooth edge auto-scroll when cursor approaches top or bottom of webpage
         val activeTab = state.activeTab
         if (!activeTab.isHome) {
             val scrollStep = (180 * repeatBoost).toInt()
@@ -388,7 +490,7 @@ class BrowserViewModel(
         }
     }
 
-    // Callbacks from WebView
+    // Callbacks from GeckoSessionPool
     fun onPageStarted(tabId: String, url: String) {
         _uiState.update { state ->
             val updatedTabs = state.tabs.map { tab ->
@@ -398,7 +500,8 @@ class BrowserViewModel(
                         isHome = false,
                         isLoading = true,
                         progress = 15,
-                        isSecure = url.startsWith("https://", ignoreCase = true),
+                        isSecure = url.startsWith("https://", ignoreCase = true) ||
+                            url.startsWith("moz-extension://", ignoreCase = true),
                         blockedTrackers = 0,
                     )
                 } else tab
@@ -411,41 +514,53 @@ class BrowserViewModel(
         }
     }
 
-    fun onPageFinished(
-        tabId: String,
-        url: String,
-        title: String,
-        canGoBack: Boolean,
-        canGoForward: Boolean,
-    ) {
-        val tabBefore = _uiState.value.tabs.firstOrNull { it.id == tabId }
-        val cleanTitle = title.ifBlank { extractHostLabel(url) }
-
+    fun onLocationChanged(tabId: String, url: String) {
+        if (url.startsWith("about:blank")) return
         _uiState.update { state ->
             val updatedTabs = state.tabs.map { tab ->
-                if (tab.id == tabId) {
+                if (tab.id == tabId && !tab.isHome) {
                     tab.copy(
                         url = url,
-                        title = cleanTitle,
-                        isHome = false,
-                        isLoading = false,
-                        progress = 100,
-                        canGoBack = canGoBack,
-                        canGoForward = canGoForward,
-                        isSecure = url.startsWith("https://", ignoreCase = true),
+                        isSecure = url.startsWith("https://", ignoreCase = true) ||
+                            url.startsWith("moz-extension://", ignoreCase = true),
                     )
                 } else tab
             }
-            val shouldSyncBar = state.activeTabId == tabId && !state.isEditingAddress
+            val shouldSyncBar = state.activeTabId == tabId && !state.isEditingAddress &&
+                !state.activeTab.isHome
             state.copy(
                 tabs = updatedTabs,
                 addressInput = if (shouldSyncBar) url else state.addressInput,
             )
         }
+    }
 
-        if (tabBefore != null && !tabBefore.isPrivate && url.isNotBlank()) {
+    fun onPageStopped(tabId: String) {
+        val tabSnapshot = _uiState.value.tabs.firstOrNull { it.id == tabId }
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) {
+                        tab.copy(
+                            isLoading = false,
+                            progress = 100,
+                            title = tab.title.ifBlank { extractHostLabel(tab.url) },
+                        )
+                    } else tab
+                }
+            )
+        }
+        if (tabSnapshot != null &&
+            !tabSnapshot.isPrivate &&
+            !tabSnapshot.isHome &&
+            tabSnapshot.url.isNotBlank() &&
+            !tabSnapshot.url.startsWith("moz-extension://")
+        ) {
             viewModelScope.launch {
-                repository.recordVisit(cleanTitle, url)
+                repository.recordVisit(
+                    title = tabSnapshot.title.ifBlank { extractHostLabel(tabSnapshot.url) },
+                    url = tabSnapshot.url,
+                )
             }
         }
     }
@@ -465,6 +580,16 @@ class BrowserViewModel(
         }
     }
 
+    fun onSecurityChanged(tabId: String, isSecure: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) tab.copy(isSecure = isSecure) else tab
+                }
+            )
+        }
+    }
+
     fun onTitleReceived(tabId: String, title: String) {
         if (title.isBlank()) return
         _uiState.update { state ->
@@ -473,6 +598,27 @@ class BrowserViewModel(
                     if (tab.id == tabId && !tab.isHome) tab.copy(title = title) else tab
                 }
             )
+        }
+    }
+
+    fun onNavigationHistoryUpdated(tabId: String, canGoBack: Boolean? = null, canGoForward: Boolean? = null) {
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) {
+                        tab.copy(
+                            canGoBack = canGoBack ?: tab.canGoBack,
+                            canGoForward = canGoForward ?: tab.canGoForward,
+                        )
+                    } else tab
+                }
+            )
+        }
+    }
+
+    fun onFullscreenChanged(tabId: String, fullScreen: Boolean) {
+        if (_uiState.value.activeTabId == tabId) {
+            _uiState.update { it.copy(isFullscreenVideo = fullScreen) }
         }
     }
 
@@ -486,11 +632,37 @@ class BrowserViewModel(
         }
     }
 
+    fun onSessionRecovered(tabId: String) {
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) tab.copy(isLoading = false, progress = 100) else tab
+                }
+            )
+        }
+        if (_uiState.value.activeTabId == tabId) {
+            showStatus("Tab recovered")
+        }
+    }
+
+    fun onLoadError(tabId: String, uri: String?, message: String) {
+        _uiState.update { state ->
+            state.copy(
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) tab.copy(isLoading = false, progress = 0) else tab
+                }
+            )
+        }
+        if (_uiState.value.activeTabId == tabId && !uri.isNullOrBlank()) {
+            showStatus(message)
+        }
+    }
+
     fun showStatus(message: String) {
         statusJob?.cancel()
         _uiState.update { it.copy(statusBanner = message) }
         statusJob = viewModelScope.launch {
-            delay(2400)
+            delay(2600)
             _uiState.update { it.copy(statusBanner = null) }
         }
     }
@@ -499,7 +671,8 @@ class BrowserViewModel(
         fun resolveInputToUrl(input: String, engine: SearchEngine): String {
             val trimmed = input.trim()
             if (trimmed.startsWith("http://", ignoreCase = true) ||
-                trimmed.startsWith("https://", ignoreCase = true)
+                trimmed.startsWith("https://", ignoreCase = true) ||
+                trimmed.startsWith("moz-extension://", ignoreCase = true)
             ) {
                 return trimmed
             }
@@ -525,11 +698,14 @@ class BrowserViewModel(
                 ?: url
         }
 
-        fun factory(repository: BrowserRepository): ViewModelProvider.Factory {
+        fun factory(
+            repository: BrowserRepository,
+            extensionManager: GeckoExtensionManager,
+        ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return BrowserViewModel(repository) as T
+                    return BrowserViewModel(repository, extensionManager) as T
                 }
             }
         }

@@ -45,6 +45,8 @@ class BrowserViewModel(
     val webCommands: SharedFlow<WebCommand> = _webCommands.asSharedFlow()
 
     private var statusJob: Job? = null
+    private var downloadPopupJob: Job? = null
+    private var activeDownloadIdsSnapshot: Set<String> = emptySet()
 
     init {
         viewModelScope.launch {
@@ -72,7 +74,33 @@ class BrowserViewModel(
             ) { entities, liveMap ->
                 entities.map { entity -> entity.toUiModel(liveMap[entity.id]) }
             }.collect { items ->
-                _uiState.update { it.copy(downloads = items) }
+                val currentActiveIds = items
+                    .filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
+                    .map { it.id }
+                    .toSet()
+                val newlyCompleted = items.firstOrNull {
+                    it.id in activeDownloadIdsSnapshot && it.status == DownloadStatus.COMPLETED
+                }
+                activeDownloadIdsSnapshot = currentActiveIds
+
+                _uiState.update { state ->
+                    val updatedPopup = state.downloadPopup?.let { existing ->
+                        if (!existing.isCompleted && currentActiveIds.isNotEmpty()) {
+                            existing.copy(activeCount = currentActiveIds.size)
+                        } else {
+                            existing
+                        }
+                    }
+                    state.copy(downloads = items, downloadPopup = updatedPopup)
+                }
+
+                if (newlyCompleted != null && _uiState.value.activePanel != BrowserPanel.DOWNLOADS) {
+                    showDownloadPopup(
+                        fileName = newlyCompleted.fileName,
+                        activeCount = currentActiveIds.size,
+                        isCompleted = currentActiveIds.isEmpty(),
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -291,7 +319,13 @@ class BrowserViewModel(
             extensionManager.refreshInstalledExtensions()
         }
         if (panel == BrowserPanel.DOWNLOADS) {
-            _uiState.update { it.copy(isAbdmInstalled = downloadManager.isAbDownloadManagerInstalled()) }
+            downloadPopupJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    isAbdmInstalled = downloadManager.isAbDownloadManagerInstalled(),
+                    downloadPopup = null,
+                )
+            }
         }
         _uiState.update { state ->
             val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
@@ -385,7 +419,53 @@ class BrowserViewModel(
             contentLength = request.contentLength,
             threadCount = threads,
         )
-        showStatus("Downloading ${request.fileName} (${threads}x Turbo)")
+        if (_uiState.value.activePanel != BrowserPanel.DOWNLOADS) {
+            val activeCount = (_uiState.value.activeDownloadsCount + 1).coerceAtLeast(1)
+            showDownloadPopup(
+                fileName = request.fileName,
+                activeCount = activeCount,
+                isCompleted = false,
+            )
+        }
+    }
+
+    fun openDownloadsFromPopup() {
+        downloadPopupJob?.cancel()
+        _uiState.update {
+            it.copy(
+                downloadPopup = null,
+                isAbdmInstalled = downloadManager.isAbDownloadManagerInstalled(),
+                activePanel = BrowserPanel.DOWNLOADS,
+                isEditingAddress = false,
+            )
+        }
+    }
+
+    fun dismissDownloadPopup() {
+        downloadPopupJob?.cancel()
+        _uiState.update { it.copy(downloadPopup = null) }
+    }
+
+    private fun showDownloadPopup(
+        fileName: String,
+        activeCount: Int,
+        isCompleted: Boolean,
+    ) {
+        downloadPopupJob?.cancel()
+        val compactName = abbreviateFileName(fileName)
+        _uiState.update {
+            it.copy(
+                downloadPopup = DownloadPopupState(
+                    fileName = compactName,
+                    activeCount = activeCount,
+                    isCompleted = isCompleted,
+                )
+            )
+        }
+        downloadPopupJob = viewModelScope.launch {
+            delay(6500)
+            _uiState.update { it.copy(downloadPopup = null) }
+        }
     }
 
     fun pauseDownload(id: String) {
@@ -621,6 +701,22 @@ class BrowserViewModel(
     fun adjustTextZoom(delta: Int) {
         val next = (_uiState.value.settings.textZoomPercent + delta).coerceIn(75, 160)
         viewModelScope.launch { repository.setTextZoom(next) }
+    }
+
+    fun setScreenOrientationMode(mode: ScreenOrientationMode) {
+        viewModelScope.launch {
+            repository.setScreenOrientationMode(mode)
+            showStatus("Orientation: ${mode.label}")
+        }
+    }
+
+    fun cycleScreenOrientationMode() {
+        val next = when (_uiState.value.settings.screenOrientationMode) {
+            ScreenOrientationMode.AUTO -> ScreenOrientationMode.LANDSCAPE
+            ScreenOrientationMode.LANDSCAPE -> ScreenOrientationMode.PORTRAIT
+            ScreenOrientationMode.PORTRAIT -> ScreenOrientationMode.AUTO
+        }
+        setScreenOrientationMode(next)
     }
 
     fun toggleRemotePad() {
@@ -927,6 +1023,20 @@ class BrowserViewModel(
                 .getOrNull()
                 ?.ifBlank { url }
                 ?: url
+        }
+
+        fun abbreviateFileName(rawName: String, maxLen: Int = 22): String {
+            val clean = rawName.trim().ifBlank { "file" }
+            if (clean.length <= maxLen) return clean
+            val dotIndex = clean.lastIndexOf('.')
+            if (dotIndex in 1 until clean.lastIndex) {
+                val ext = clean.substring(dotIndex)
+                if (ext.length <= 6 && maxLen - ext.length >= 6) {
+                    val stemLen = maxLen - ext.length - 1
+                    return "${clean.take(stemLen)}…$ext"
+                }
+            }
+            return "${clean.take(maxLen - 1)}…"
         }
 
         fun factory(

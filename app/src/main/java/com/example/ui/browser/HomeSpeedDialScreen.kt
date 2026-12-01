@@ -30,8 +30,11 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.StayCurrentLandscape
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -79,6 +82,7 @@ import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
 import com.example.viewmodel.HomeWallpaper
+import com.example.viewmodel.ScreenOrientationMode
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -100,6 +104,7 @@ fun HomeSpeedDialScreen(
     onOpenUrl: (String) -> Unit,
     onFocusSearchBar: () -> Unit,
     onToggleDesktopMode: () -> Unit,
+    onCycleOrientation: () -> Unit,
     onNewPrivateTab: () -> Unit,
     onAddShortcut: () -> Unit,
     onOpenPanel: (BrowserPanel) -> Unit,
@@ -305,6 +310,22 @@ fun HomeSpeedDialScreen(
                                         focusColor = accentColor,
                                         containerColor = MidnightSlate.copy(alpha = 0.74f),
                                         modifier = Modifier.testTag("home_desktop_mode_pill"),
+                                    )
+                                }
+                                item(key = "qa_orientation") {
+                                    val orientIcon = when (settings.screenOrientationMode) {
+                                        ScreenOrientationMode.AUTO -> Icons.Rounded.ScreenRotation
+                                        ScreenOrientationMode.LANDSCAPE -> Icons.Rounded.StayCurrentLandscape
+                                        ScreenOrientationMode.PORTRAIT -> Icons.Rounded.StayCurrentPortrait
+                                    }
+                                    TvActionPill(
+                                        label = settings.screenOrientationMode.label,
+                                        icon = orientIcon,
+                                        selected = settings.screenOrientationMode != ScreenOrientationMode.AUTO,
+                                        onClick = onCycleOrientation,
+                                        focusColor = accentColor,
+                                        containerColor = MidnightSlate.copy(alpha = 0.74f),
+                                        modifier = Modifier.testTag("home_orientation_pill"),
                                     )
                                 }
                                 item(key = "qa_downloads") {

@@ -78,4 +78,13 @@
     <string name="download_pause">Pause</string>
     <string name="download_resume">Resume</string>
     <string name="download_retry">Retry</string>
+    <string name="download_popup_details">Details</string>
+    <string name="download_popup_dismiss">Dismiss</string>
+    <string name="download_popup_single">1 file downloading</string>
+    <string name="download_popup_multi">%1$d files downloading</string>
+    <string name="download_popup_complete">Download complete</string>
+    <string name="settings_orientation_title">Screen Orientation</string>
+    <string name="orientation_auto">Auto</string>
+    <string name="orientation_landscape">Landscape</string>
+    <string name="orientation_portrait">Portrait</string>
 </resources>

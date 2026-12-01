@@ -4,13 +4,27 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,17 +45,26 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.gecko.TvMemoryProfile
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.EmberOrange
+import com.example.ui.theme.EmeraldSafe
 import com.example.ui.theme.MidnightSlate
 import com.example.ui.theme.ObsidianMidnight
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.OnScreenRemotePad
+import com.example.ui.tv.TvActionPill
+import com.example.ui.tv.TvIconButton
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserViewModel
+import com.example.viewmodel.DownloadPopupState
 import com.example.viewmodel.RemoteNavMode
 import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
@@ -260,6 +283,7 @@ fun BrowserScreen(
                         onOpenUrl = viewModel::openUrlInActiveTab,
                         onFocusSearchBar = { viewModel.setEditingAddress(true) },
                         onToggleDesktopMode = viewModel::toggleDesktopMode,
+                        onCycleOrientation = viewModel::cycleScreenOrientationMode,
                         onNewPrivateTab = { viewModel.createNewTab(isPrivate = true) },
                         onAddShortcut = viewModel::openAddShortcutDialog,
                         onOpenPanel = viewModel::openPanel,
@@ -413,6 +437,7 @@ fun BrowserScreen(
             onSetDesktopMode = viewModel::setDesktopMode,
             onSetTrackerShield = viewModel::setTrackerShield,
             onAdjustZoom = viewModel::adjustTextZoom,
+            onSetScreenOrientation = viewModel::setScreenOrientationMode,
             onToggleRemotePad = viewModel::toggleRemotePad,
         )
 
@@ -466,6 +491,109 @@ fun BrowserScreen(
                     )
                 }
             }
+        }
+
+        // Compact floating Download Pop-Up with "Details" button -> Downloads panel
+        AnimatedVisibility(
+            visible = state.downloadPopup != null &&
+                state.activePanel != BrowserPanel.DOWNLOADS &&
+                !state.isFullscreenVideo,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+        ) {
+            state.downloadPopup?.let { popup ->
+                DownloadPopupBanner(
+                    popup = popup,
+                    onDetailsClick = viewModel::openDownloadsFromPopup,
+                    onDismiss = viewModel::dismissDownloadPopup,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadPopupBanner(
+    popup: DownloadPopupState,
+    onDetailsClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accentColor = if (popup.isCompleted) EmeraldSafe else EmberOrange
+    val primaryMessage = when {
+        popup.isCompleted -> stringResource(R.string.download_popup_complete)
+        popup.activeCount > 1 -> stringResource(R.string.download_popup_multi, popup.activeCount)
+        else -> stringResource(R.string.download_popup_single)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MidnightSlate.copy(alpha = 0.97f),
+        border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.72f)),
+        shadowElevation = 14.dp,
+        modifier = Modifier
+            .widthIn(min = 260.dp, max = 430.dp)
+            .fillMaxWidth()
+            .testTag("download_popup_banner"),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(accentColor.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (popup.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = primaryMessage,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = popup.fileName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            TvActionPill(
+                label = stringResource(R.string.download_popup_details),
+                onClick = onDetailsClick,
+                selected = true,
+                focusColor = accentColor,
+                modifier = Modifier.testTag("download_popup_details_button"),
+            )
+
+            TvIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.download_popup_dismiss),
+                onClick = onDismiss,
+                tint = TextSecondary,
+                focusColor = BorderSubtle,
+                modifier = Modifier.testTag("download_popup_dismiss_button"),
+            )
         }
     }
 }

@@ -2,12 +2,16 @@ package com.example
 
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.BrowserDatabase
 import com.example.data.BrowserPreferences
 import com.example.data.BrowserRepository
@@ -18,8 +22,12 @@ import com.example.gecko.TvMemoryProfile
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
 import com.example.viewmodel.BrowserViewModel
+import com.example.viewmodel.ScreenOrientationMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoRuntime
 
 class MainActivity : ComponentActivity() {
@@ -55,6 +63,17 @@ class MainActivity : ComponentActivity() {
         )
         handleIncomingIntent(intent)
 
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                browserViewModel.uiState
+                    .map { it.settings.screenOrientationMode }
+                    .distinctUntilChanged()
+                    .collect { mode ->
+                        applyScreenOrientation(mode)
+                    }
+            }
+        }
+
         setContent {
             FoxTvTheme {
                 BrowserScreen(
@@ -80,6 +99,17 @@ class MainActivity : ComponentActivity() {
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
             _memoryTrimEvents.value += 1
+        }
+    }
+
+    private fun applyScreenOrientation(mode: ScreenOrientationMode) {
+        val target = when (mode) {
+            ScreenOrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
         }
     }
 

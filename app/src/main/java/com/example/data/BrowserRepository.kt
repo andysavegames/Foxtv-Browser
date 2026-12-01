@@ -7,6 +7,7 @@ import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
 import com.example.viewmodel.HomeWallpaper
 import com.example.viewmodel.RemoteNavMode
+import com.example.viewmodel.ScreenOrientationMode
 import com.example.viewmodel.SearchEngine
 import kotlinx.coroutines.flow.Flow
 
@@ -192,6 +193,8 @@ class BrowserRepository(
     suspend fun setHomeCardSize(size: HomeCardSize) = preferences.setHomeCardSize(size)
     suspend fun setDownloadHandlerMode(mode: DownloadHandlerMode) = preferences.setDownloadHandlerMode(mode)
     suspend fun setDownloadThreadCount(threads: Int) = preferences.setDownloadThreadCount(threads)
+    suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) =
+        preferences.setScreenOrientationMode(mode)
 
     private fun normalizeShortcutUrl(raw: String): String? {
         val trimmed = raw.trim()

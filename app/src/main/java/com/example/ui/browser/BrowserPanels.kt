@@ -42,8 +42,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.StayCurrentLandscape
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Tune
@@ -98,6 +101,7 @@ import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
 import com.example.viewmodel.HomeWallpaper
 import com.example.viewmodel.RemoteNavMode
+import com.example.viewmodel.ScreenOrientationMode
 import com.example.viewmodel.SearchEngine
 
 @Composable
@@ -155,6 +159,7 @@ fun BrowserDrawerOverlay(
     onSetDesktopMode: (Boolean) -> Unit,
     onSetTrackerShield: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
+    onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onToggleRemotePad: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -376,6 +381,7 @@ fun BrowserDrawerOverlay(
                                 onSetDesktopMode = onSetDesktopMode,
                                 onSetTrackerShield = onSetTrackerShield,
                                 onAdjustZoom = onAdjustZoom,
+                                onSetScreenOrientation = onSetScreenOrientation,
                                 onToggleRemotePad = onToggleRemotePad,
                                 onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
                                 onOpenDownloads = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
@@ -694,6 +700,7 @@ private fun SettingsPanelContent(
     onSetDesktopMode: (Boolean) -> Unit,
     onSetTrackerShield: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
+    onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onToggleRemotePad: () -> Unit,
     onOpenCustomizeHome: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -733,6 +740,40 @@ private fun SettingsPanelContent(
                         color = TextMuted,
                     )
                 }
+            }
+        }
+
+        item(key = "settings_screen_orientation") {
+            SectionLabel(stringResource(R.string.settings_orientation_title))
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvActionPill(
+                    label = stringResource(R.string.orientation_auto),
+                    icon = Icons.Rounded.ScreenRotation,
+                    selected = settings.screenOrientationMode == ScreenOrientationMode.AUTO,
+                    onClick = { onSetScreenOrientation(ScreenOrientationMode.AUTO) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("orientation_auto_button"),
+                )
+                TvActionPill(
+                    label = stringResource(R.string.orientation_landscape),
+                    icon = Icons.Rounded.StayCurrentLandscape,
+                    selected = settings.screenOrientationMode == ScreenOrientationMode.LANDSCAPE,
+                    onClick = { onSetScreenOrientation(ScreenOrientationMode.LANDSCAPE) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("orientation_landscape_button"),
+                )
+                TvActionPill(
+                    label = stringResource(R.string.orientation_portrait),
+                    icon = Icons.Rounded.StayCurrentPortrait,
+                    selected = settings.screenOrientationMode == ScreenOrientationMode.PORTRAIT,
+                    onClick = { onSetScreenOrientation(ScreenOrientationMode.PORTRAIT) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("orientation_portrait_button"),
+                )
             }
         }
 

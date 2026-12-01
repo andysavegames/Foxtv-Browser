@@ -25,6 +25,12 @@ enum class CursorSpeed(val label: String, val stepFraction: Float) {
     FAST("Swift", 0.055f),
 }
 
+enum class ScreenOrientationMode(val label: String) {
+    AUTO("Auto"),
+    LANDSCAPE("Landscape"),
+    PORTRAIT("Portrait"),
+}
+
 enum class HomeWallpaper(val label: String, val subtitle: String) {
     OBSIDIAN_PURE("Obsidian", "Pure dark calm"),
     EMBER_DUSK("Ember Dusk", "Subtle warm glow"),
@@ -92,6 +98,12 @@ data class PendingDownloadRequest(
     val contentLength: Long,
 )
 
+data class DownloadPopupState(
+    val fileName: String,
+    val activeCount: Int,
+    val isCompleted: Boolean = false,
+)
+
 enum class BrowserPanel {
     NONE,
     DOWNLOADS,
@@ -142,6 +154,7 @@ data class BrowserUiState(
     val isWebFocused: Boolean = false,
     val showRemotePad: Boolean = false,
     val statusBanner: String? = null,
+    val downloadPopup: DownloadPopupState? = null,
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()

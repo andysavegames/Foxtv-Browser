@@ -12,6 +12,7 @@ import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
 import com.example.viewmodel.HomeWallpaper
 import com.example.viewmodel.RemoteNavMode
+import com.example.viewmodel.ScreenOrientationMode
 import com.example.viewmodel.SearchEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -36,6 +37,8 @@ data class BrowserSettings(
     // Download Manager Preferences
     val downloadHandlerMode: DownloadHandlerMode = DownloadHandlerMode.ASK,
     val downloadThreadCount: Int = 4,
+    // Display Orientation (Auto / Landscape / Portrait)
+    val screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -55,6 +58,7 @@ class BrowserPreferences(private val context: Context) {
         val HOME_CARD_SIZE = stringPreferencesKey("home_card_size")
         val DOWNLOAD_HANDLER_MODE = stringPreferencesKey("download_handler_mode")
         val DOWNLOAD_THREAD_COUNT = intPreferencesKey("download_thread_count")
+        val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -88,6 +92,9 @@ class BrowserPreferences(private val context: Context) {
                 ?.let { runCatching { DownloadHandlerMode.valueOf(it) }.getOrNull() }
                 ?: DownloadHandlerMode.ASK,
             downloadThreadCount = (prefs[Keys.DOWNLOAD_THREAD_COUNT] ?: 4).coerceIn(1, 8),
+            screenOrientationMode = prefs[Keys.SCREEN_ORIENTATION_MODE]
+                ?.let { runCatching { ScreenOrientationMode.valueOf(it) }.getOrNull() }
+                ?: ScreenOrientationMode.AUTO,
         )
     }
 
@@ -149,5 +156,9 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setDownloadThreadCount(threads: Int) {
         context.browserDataStore.edit { it[Keys.DOWNLOAD_THREAD_COUNT] = threads.coerceIn(1, 8) }
+    }
+
+    suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
+        context.browserDataStore.edit { it[Keys.SCREEN_ORIENTATION_MODE] = mode.name }
     }
 }

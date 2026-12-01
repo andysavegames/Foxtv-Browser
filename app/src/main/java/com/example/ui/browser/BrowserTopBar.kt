@@ -26,6 +26,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Home
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -86,9 +89,11 @@ fun BrowserTopBar(
     activeTab: BrowserTab,
     tabCount: Int,
     activeExtensionsCount: Int,
+    activeDownloadsCount: Int,
     addressInput: String,
     isEditingAddress: Boolean,
     isBookmarked: Boolean,
+    desktopMode: Boolean,
     remoteNavMode: RemoteNavMode,
     trackerShieldEnabled: Boolean,
     showRemotePad: Boolean,
@@ -101,6 +106,7 @@ fun BrowserTopBar(
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onHome: () -> Unit,
+    onToggleDesktopMode: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenPanel: (BrowserPanel) -> Unit,
@@ -209,6 +215,18 @@ fun BrowserTopBar(
                         )
 
                         TvIconButton(
+                            icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
+                            contentDescription = stringResource(
+                                if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
+                            ),
+                            onClick = onToggleDesktopMode,
+                            active = desktopMode,
+                            tint = if (desktopMode) accentColor else null,
+                            focusColor = accentColor,
+                            modifier = Modifier.testTag("nav_desktop_mode_button"),
+                        )
+
+                        TvIconButton(
                             icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                             contentDescription = stringResource(R.string.nav_bookmark),
                             onClick = onToggleBookmark,
@@ -216,6 +234,13 @@ fun BrowserTopBar(
                             tint = if (isBookmarked) SolarAmber else null,
                             focusColor = accentColor,
                             modifier = Modifier.testTag("nav_bookmark_button"),
+                        )
+
+                        DownloadsBadgeButton(
+                            activeCount = activeDownloadsCount,
+                            focusColor = accentColor,
+                            onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
+                            modifier = Modifier.testTag("nav_downloads_button"),
                         )
 
                         ExtensionsBadgeButton(
@@ -333,6 +358,23 @@ fun BrowserTopBar(
                                 active = activeTab.isHome,
                                 focusColor = accentColor,
                                 modifier = Modifier.testTag("nav_home_button"),
+                            )
+                            TvIconButton(
+                                icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
+                                contentDescription = stringResource(
+                                    if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
+                                ),
+                                onClick = onToggleDesktopMode,
+                                active = desktopMode,
+                                tint = if (desktopMode) accentColor else null,
+                                focusColor = accentColor,
+                                modifier = Modifier.testTag("nav_desktop_mode_button"),
+                            )
+                            DownloadsBadgeButton(
+                                activeCount = activeDownloadsCount,
+                                focusColor = accentColor,
+                                onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
+                                modifier = Modifier.testTag("nav_downloads_button"),
                             )
                             TvIconButton(
                                 icon = if (remoteNavMode == RemoteNavMode.CURSOR) Icons.Rounded.Mouse else Icons.Rounded.SwapVert,
@@ -676,6 +718,56 @@ private fun ExtensionsBadgeButton(
                 Surface(
                     shape = CircleShape,
                     color = EmeraldSafe,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(16.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (activeCount > 9) "9+" else "$activeCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MidnightSlate,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsBadgeButton(
+    activeCount: Int,
+    focusColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvFocusableSurface(
+        onClick = onClick,
+        modifier = modifier.size(48.dp),
+        selected = activeCount > 0,
+        shape = CircleShape,
+        containerColor = if (activeCount > 0) EmberOrange.copy(alpha = 0.18f) else ElevatedSlate.copy(alpha = 0.85f),
+        focusedContainerColor = focusColor.copy(alpha = 0.25f),
+        focusBorderColor = if (activeCount > 0) EmberOrange else focusColor,
+        focusedScale = 1.1f,
+    ) { isFocused ->
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = stringResource(R.string.nav_downloads),
+                tint = when {
+                    isFocused -> Color.White
+                    activeCount > 0 -> EmberOrange
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(22.dp),
+            )
+            if (activeCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = EmberOrange,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 6.dp, end = 6.dp)

@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.DownloadHandlerMode
+import com.example.viewmodel.HomeCardSize
+import com.example.viewmodel.HomeGridColumns
+import com.example.viewmodel.HomeWallpaper
 import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.SearchEngine
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +26,16 @@ data class BrowserSettings(
     val cursorSpeed: CursorSpeed = CursorSpeed.NORMAL,
     val textZoomPercent: Int = 105,
     val ublockAutoInstallCompleted: Boolean = false,
+    // Home Screen Customization
+    val homeWallpaper: HomeWallpaper = HomeWallpaper.SLATE_WAVES,
+    val showHomeClock: Boolean = true,
+    val showHomeQuickActions: Boolean = true,
+    val showHomeRecents: Boolean = true,
+    val homeGridColumns: HomeGridColumns = HomeGridColumns.AUTO,
+    val homeCardSize: HomeCardSize = HomeCardSize.BALANCED,
+    // Download Manager Preferences
+    val downloadHandlerMode: DownloadHandlerMode = DownloadHandlerMode.ASK,
+    val downloadThreadCount: Int = 4,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -33,6 +47,14 @@ class BrowserPreferences(private val context: Context) {
         val CURSOR_SPEED = stringPreferencesKey("cursor_speed")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
         val UBLOCK_AUTO_INSTALLED = booleanPreferencesKey("ublock_auto_installed")
+        val HOME_WALLPAPER = stringPreferencesKey("home_wallpaper")
+        val SHOW_HOME_CLOCK = booleanPreferencesKey("show_home_clock")
+        val SHOW_HOME_QUICK_ACTIONS = booleanPreferencesKey("show_home_quick_actions")
+        val SHOW_HOME_RECENTS = booleanPreferencesKey("show_home_recents")
+        val HOME_GRID_COLUMNS = stringPreferencesKey("home_grid_columns")
+        val HOME_CARD_SIZE = stringPreferencesKey("home_card_size")
+        val DOWNLOAD_HANDLER_MODE = stringPreferencesKey("download_handler_mode")
+        val DOWNLOAD_THREAD_COUNT = intPreferencesKey("download_thread_count")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -50,6 +72,22 @@ class BrowserPreferences(private val context: Context) {
                 ?: CursorSpeed.NORMAL,
             textZoomPercent = (prefs[Keys.TEXT_ZOOM] ?: 105).coerceIn(75, 160),
             ublockAutoInstallCompleted = prefs[Keys.UBLOCK_AUTO_INSTALLED] ?: false,
+            homeWallpaper = prefs[Keys.HOME_WALLPAPER]
+                ?.let { runCatching { HomeWallpaper.valueOf(it) }.getOrNull() }
+                ?: HomeWallpaper.SLATE_WAVES,
+            showHomeClock = prefs[Keys.SHOW_HOME_CLOCK] ?: true,
+            showHomeQuickActions = prefs[Keys.SHOW_HOME_QUICK_ACTIONS] ?: true,
+            showHomeRecents = prefs[Keys.SHOW_HOME_RECENTS] ?: true,
+            homeGridColumns = prefs[Keys.HOME_GRID_COLUMNS]
+                ?.let { runCatching { HomeGridColumns.valueOf(it) }.getOrNull() }
+                ?: HomeGridColumns.AUTO,
+            homeCardSize = prefs[Keys.HOME_CARD_SIZE]
+                ?.let { runCatching { HomeCardSize.valueOf(it) }.getOrNull() }
+                ?: HomeCardSize.BALANCED,
+            downloadHandlerMode = prefs[Keys.DOWNLOAD_HANDLER_MODE]
+                ?.let { runCatching { DownloadHandlerMode.valueOf(it) }.getOrNull() }
+                ?: DownloadHandlerMode.ASK,
+            downloadThreadCount = (prefs[Keys.DOWNLOAD_THREAD_COUNT] ?: 4).coerceIn(1, 8),
         )
     }
 
@@ -79,5 +117,37 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setUblockAutoInstallCompleted(completed: Boolean) {
         context.browserDataStore.edit { it[Keys.UBLOCK_AUTO_INSTALLED] = completed }
+    }
+
+    suspend fun setHomeWallpaper(wallpaper: HomeWallpaper) {
+        context.browserDataStore.edit { it[Keys.HOME_WALLPAPER] = wallpaper.name }
+    }
+
+    suspend fun setShowHomeClock(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_HOME_CLOCK] = show }
+    }
+
+    suspend fun setShowHomeQuickActions(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_HOME_QUICK_ACTIONS] = show }
+    }
+
+    suspend fun setShowHomeRecents(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_HOME_RECENTS] = show }
+    }
+
+    suspend fun setHomeGridColumns(columns: HomeGridColumns) {
+        context.browserDataStore.edit { it[Keys.HOME_GRID_COLUMNS] = columns.name }
+    }
+
+    suspend fun setHomeCardSize(size: HomeCardSize) {
+        context.browserDataStore.edit { it[Keys.HOME_CARD_SIZE] = size.name }
+    }
+
+    suspend fun setDownloadHandlerMode(mode: DownloadHandlerMode) {
+        context.browserDataStore.edit { it[Keys.DOWNLOAD_HANDLER_MODE] = mode.name }
+    }
+
+    suspend fun setDownloadThreadCount(threads: Int) {
+        context.browserDataStore.edit { it[Keys.DOWNLOAD_THREAD_COUNT] = threads.coerceIn(1, 8) }
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,6 +91,11 @@ import com.example.ui.tv.TvIconButton
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.DownloadHandlerMode
+import com.example.viewmodel.DownloadUiItem
+import com.example.viewmodel.HomeCardSize
+import com.example.viewmodel.HomeGridColumns
+import com.example.viewmodel.HomeWallpaper
 import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.SearchEngine
 
@@ -99,6 +106,8 @@ fun BrowserDrawerOverlay(
     activeTabId: String,
     bookmarks: List<BookmarkEntity>,
     history: List<HistoryEntity>,
+    downloads: List<DownloadUiItem>,
+    isAbdmInstalled: Boolean,
     settings: BrowserSettings,
     installedExtensions: List<InstalledExtensionUi>,
     installingExtensionKeys: Set<String>,
@@ -114,6 +123,23 @@ fun BrowserDrawerOverlay(
     onDeleteBookmark: (Long) -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
     onClearHistory: () -> Unit,
+    onStartManualDownload: (String) -> Unit,
+    onPauseDownload: (String) -> Unit,
+    onResumeDownload: (String) -> Unit,
+    onOpenDownloadedFile: (DownloadUiItem) -> Unit,
+    onSendDownloadToAbdm: (DownloadUiItem) -> Unit,
+    onDeleteDownload: (DownloadUiItem) -> Unit,
+    onClearFinishedDownloads: () -> Unit,
+    onSetDownloadHandlerMode: (DownloadHandlerMode) -> Unit,
+    onSetDownloadThreadCount: (Int) -> Unit,
+    onSelectHomeWallpaper: (HomeWallpaper) -> Unit,
+    onToggleHomeClock: (Boolean) -> Unit,
+    onToggleHomeQuickActions: (Boolean) -> Unit,
+    onToggleHomeRecents: (Boolean) -> Unit,
+    onSelectHomeCardSize: (HomeCardSize) -> Unit,
+    onSelectHomeGridColumns: (HomeGridColumns) -> Unit,
+    onAddShortcutClick: () -> Unit,
+    onEditShortcutClick: (BookmarkEntity) -> Unit,
     onInstallFeaturedExtension: (FeaturedExtension) -> Unit,
     onInstallCustomExtension: (String) -> Unit,
     onToggleExtensionEnabled: (String, Boolean) -> Unit,
@@ -192,6 +218,8 @@ fun BrowserDrawerOverlay(
                         ) {
                             Text(
                                 text = when (panel) {
+                                    BrowserPanel.DOWNLOADS -> stringResource(R.string.panel_downloads)
+                                    BrowserPanel.CUSTOMIZE_HOME -> stringResource(R.string.panel_customize_home)
                                     BrowserPanel.EXTENSIONS -> stringResource(R.string.panel_extensions)
                                     BrowserPanel.TABS -> stringResource(R.string.panel_tabs)
                                     BrowserPanel.BOOKMARKS -> stringResource(R.string.panel_bookmarks)
@@ -218,8 +246,15 @@ fun BrowserDrawerOverlay(
                         // Quick Section Switcher Bar (TV D-pad friendly tabs)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            PanelTabChip(
+                                icon = Icons.Rounded.Download,
+                                contentDescription = stringResource(R.string.panel_downloads),
+                                selected = panel == BrowserPanel.DOWNLOADS,
+                                onClick = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
+                                modifier = Modifier.weight(1f),
+                            )
                             PanelTabChip(
                                 icon = Icons.Rounded.Extension,
                                 contentDescription = stringResource(R.string.panel_extensions),
@@ -249,17 +284,17 @@ fun BrowserDrawerOverlay(
                                 modifier = Modifier.weight(1f),
                             )
                             PanelTabChip(
+                                icon = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.panel_customize_home),
+                                selected = panel == BrowserPanel.CUSTOMIZE_HOME,
+                                onClick = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PanelTabChip(
                                 icon = Icons.Rounded.Settings,
                                 contentDescription = stringResource(R.string.panel_settings),
                                 selected = panel == BrowserPanel.SETTINGS,
                                 onClick = { onSwitchPanel(BrowserPanel.SETTINGS) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            PanelTabChip(
-                                icon = Icons.Rounded.Gamepad,
-                                contentDescription = stringResource(R.string.panel_remote_guide),
-                                selected = panel == BrowserPanel.REMOTE_GUIDE,
-                                onClick = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -270,6 +305,34 @@ fun BrowserDrawerOverlay(
 
                         // Panel Body
                         when (panel) {
+                            BrowserPanel.DOWNLOADS -> DownloadsPanelContent(
+                                downloads = downloads,
+                                handlerMode = settings.downloadHandlerMode,
+                                threadCount = settings.downloadThreadCount,
+                                isAbdmInstalled = isAbdmInstalled,
+                                onStartManualDownload = onStartManualDownload,
+                                onPause = onPauseDownload,
+                                onResume = onResumeDownload,
+                                onOpenFile = onOpenDownloadedFile,
+                                onSendToAbdm = onSendDownloadToAbdm,
+                                onDelete = onDeleteDownload,
+                                onClearCompleted = onClearFinishedDownloads,
+                                onSetHandlerMode = onSetDownloadHandlerMode,
+                                onSetThreadCount = onSetDownloadThreadCount,
+                            )
+                            BrowserPanel.CUSTOMIZE_HOME -> CustomizeHomePanelContent(
+                                settings = settings,
+                                bookmarks = bookmarks,
+                                onSelectWallpaper = onSelectHomeWallpaper,
+                                onToggleClock = onToggleHomeClock,
+                                onToggleQuickActions = onToggleHomeQuickActions,
+                                onToggleRecents = onToggleHomeRecents,
+                                onSelectCardSize = onSelectHomeCardSize,
+                                onSelectGridColumns = onSelectHomeGridColumns,
+                                onAddShortcutClick = onAddShortcutClick,
+                                onEditShortcutClick = onEditShortcutClick,
+                                onDeleteShortcut = onDeleteBookmark,
+                            )
                             BrowserPanel.EXTENSIONS -> ExtensionsPanelContent(
                                 installedExtensions = installedExtensions,
                                 installingKeys = installingExtensionKeys,
@@ -311,6 +374,8 @@ fun BrowserDrawerOverlay(
                                 onSetTrackerShield = onSetTrackerShield,
                                 onAdjustZoom = onAdjustZoom,
                                 onToggleRemotePad = onToggleRemotePad,
+                                onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
+                                onOpenDownloads = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
                                 onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
                             )
                             BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent()
@@ -626,6 +691,8 @@ private fun SettingsPanelContent(
     onSetTrackerShield: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
     onToggleRemotePad: () -> Unit,
+    onOpenCustomizeHome: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
 ) {
     LazyColumn(
@@ -745,13 +812,26 @@ private fun SettingsPanelContent(
         }
 
         item {
-            Spacer(modifier = Modifier.height(4.dp))
-            TvActionPill(
-                label = "View TV Remote Shortcuts Guide",
-                icon = Icons.Rounded.Gamepad,
-                onClick = onOpenRemoteGuide,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvActionPill(
+                    label = stringResource(R.string.panel_customize_home),
+                    icon = Icons.Rounded.Tune,
+                    onClick = onOpenCustomizeHome,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TvActionPill(
+                    label = stringResource(R.string.panel_downloads),
+                    icon = Icons.Rounded.Download,
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TvActionPill(
+                    label = "View TV Remote Shortcuts Guide",
+                    icon = Icons.Rounded.Gamepad,
+                    onClick = onOpenRemoteGuide,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

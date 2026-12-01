@@ -10,6 +10,7 @@ import androidx.activity.viewModels
 import com.example.data.BrowserDatabase
 import com.example.data.BrowserPreferences
 import com.example.data.BrowserRepository
+import com.example.downloads.FoxDownloadManager
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoRuntimeHolder
 import com.example.ui.browser.BrowserScreen
@@ -28,10 +29,12 @@ class MainActivity : ComponentActivity() {
         val repository = BrowserRepository(
             bookmarkDao = db.bookmarkDao(),
             historyDao = db.historyDao(),
+            downloadDao = db.downloadDao(),
             preferences = BrowserPreferences(applicationContext),
         )
         val extensionManager = GeckoExtensionManager(geckoRuntime)
-        BrowserViewModel.factory(repository, extensionManager)
+        val downloadManager = FoxDownloadManager(applicationContext, db.downloadDao())
+        BrowserViewModel.factory(repository, extensionManager, downloadManager)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -4,7 +4,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.BookmarkEntity
 import com.example.data.BrowserRepository
+import com.example.data.DownloadEntity
+import com.example.downloads.FoxDownloadManager
+import com.example.downloads.LiveTransferMetrics
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.InstalledExtensionUi
@@ -16,6 +20,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,6 +28,7 @@ import kotlinx.coroutines.launch
 class BrowserViewModel(
     private val repository: BrowserRepository,
     private val extensionManager: GeckoExtensionManager,
+    private val downloadManager: FoxDownloadManager,
 ) : ViewModel() {
 
     private val initialTab = BrowserTab()
@@ -30,6 +36,7 @@ class BrowserViewModel(
         BrowserUiState(
             tabs = listOf(initialTab),
             activeTabId = initialTab.id,
+            isAbdmInstalled = downloadManager.isAbDownloadManagerInstalled(),
         )
     )
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
@@ -56,6 +63,16 @@ class BrowserViewModel(
         viewModelScope.launch {
             repository.settings.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                repository.downloads,
+                downloadManager.liveMetrics,
+            ) { entities, liveMap ->
+                entities.map { entity -> entity.toUiModel(liveMap[entity.id]) }
+            }.collect { items ->
+                _uiState.update { it.copy(downloads = items) }
             }
         }
         viewModelScope.launch {
@@ -91,6 +108,11 @@ class BrowserViewModel(
                 onStatus = { msg -> showStatus(msg) },
             )
         }
+    }
+
+    override fun onCleared() {
+        downloadManager.shutdown()
+        super.onCleared()
     }
 
     fun submitAddress(rawInput: String) {
@@ -268,6 +290,9 @@ class BrowserViewModel(
         if (panel == BrowserPanel.EXTENSIONS) {
             extensionManager.refreshInstalledExtensions()
         }
+        if (panel == BrowserPanel.DOWNLOADS) {
+            _uiState.update { it.copy(isAbdmInstalled = downloadManager.isAbDownloadManagerInstalled()) }
+        }
         _uiState.update { state ->
             val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
             state.copy(activePanel = next, isEditingAddress = false)
@@ -276,6 +301,191 @@ class BrowserViewModel(
 
     fun closePanel() {
         _uiState.update { it.copy(activePanel = BrowserPanel.NONE) }
+    }
+
+    // Download Manager & AB Download Manager Handoff
+    fun onExternalDownloadRequested(request: PendingDownloadRequest) {
+        val abdmInstalled = downloadManager.isAbDownloadManagerInstalled()
+        _uiState.update { it.copy(isAbdmInstalled = abdmInstalled) }
+        val settings = _uiState.value.settings
+        when (settings.downloadHandlerMode) {
+            DownloadHandlerMode.BUILTIN -> {
+                startBuiltInDownload(request)
+            }
+            DownloadHandlerMode.ABDM -> {
+                val handedOff = downloadManager.sendToAbDownloadManager(
+                    url = request.url,
+                    suggestedFileName = request.fileName,
+                    mimeType = request.mimeType,
+                )
+                if (handedOff) {
+                    showStatus("Sent ${request.fileName} to AB Download Manager")
+                } else {
+                    _uiState.update { it.copy(pendingDownload = request) }
+                    showStatus("AB Download Manager not installed — choose FoxTV Turbo")
+                }
+            }
+            DownloadHandlerMode.ASK -> {
+                _uiState.update { it.copy(pendingDownload = request) }
+            }
+        }
+    }
+
+    fun confirmPendingDownloadBuiltIn() {
+        val pending = _uiState.value.pendingDownload ?: return
+        _uiState.update { it.copy(pendingDownload = null) }
+        startBuiltInDownload(pending)
+    }
+
+    fun confirmPendingDownloadAbdm() {
+        val pending = _uiState.value.pendingDownload ?: return
+        val handedOff = downloadManager.sendToAbDownloadManager(
+            url = pending.url,
+            suggestedFileName = pending.fileName,
+            mimeType = pending.mimeType,
+        )
+        if (handedOff) {
+            _uiState.update { it.copy(pendingDownload = null) }
+            showStatus("Sent ${pending.fileName} to AB Download Manager")
+        } else {
+            showStatus("AB Download Manager app is not installed on this device")
+        }
+    }
+
+    fun dismissPendingDownload() {
+        _uiState.update { it.copy(pendingDownload = null) }
+    }
+
+    fun startManualDownload(rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return
+        val normalized = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        val fileName = FoxDownloadManager.guessFileNameFromUrl(normalized)
+        val mime = FoxDownloadManager.guessMimeType(fileName)
+        startBuiltInDownload(
+            PendingDownloadRequest(
+                url = normalized,
+                fileName = fileName,
+                mimeType = mime,
+                contentLength = -1L,
+            )
+        )
+    }
+
+    private fun startBuiltInDownload(request: PendingDownloadRequest) {
+        val threads = _uiState.value.settings.downloadThreadCount
+        downloadManager.enqueueDownload(
+            url = request.url,
+            suggestedFileName = request.fileName,
+            mimeType = request.mimeType,
+            contentLength = request.contentLength,
+            threadCount = threads,
+        )
+        showStatus("Downloading ${request.fileName} (${threads}x Turbo)")
+    }
+
+    fun pauseDownload(id: String) {
+        downloadManager.pauseDownload(id)
+        showStatus("Download paused")
+    }
+
+    fun resumeDownload(id: String) {
+        downloadManager.resumeDownload(id, _uiState.value.settings.downloadThreadCount)
+        showStatus("Resuming download…")
+    }
+
+    fun openDownloadedFile(item: DownloadUiItem) {
+        val opened = downloadManager.openDownloadedFile(item)
+        if (!opened) {
+            showStatus("No app found on TV to open ${item.fileName}")
+        }
+    }
+
+    fun sendDownloadToAbdm(item: DownloadUiItem) {
+        val handedOff = downloadManager.sendToAbDownloadManager(
+            url = item.url,
+            suggestedFileName = item.fileName,
+            mimeType = item.mimeType,
+        )
+        showStatus(
+            if (handedOff) "Sent ${item.fileName} to AB Download Manager"
+            else "AB Download Manager is not installed on this device"
+        )
+    }
+
+    fun deleteDownload(item: DownloadUiItem) {
+        downloadManager.deleteDownload(item)
+        showStatus("Removed ${item.fileName}")
+    }
+
+    fun clearFinishedDownloads() {
+        viewModelScope.launch {
+            repository.clearFinishedDownloads()
+            showStatus("Cleared finished downloads")
+        }
+    }
+
+    fun setDownloadHandlerMode(mode: DownloadHandlerMode) {
+        viewModelScope.launch { repository.setDownloadHandlerMode(mode) }
+    }
+
+    fun setDownloadThreadCount(threads: Int) {
+        viewModelScope.launch { repository.setDownloadThreadCount(threads) }
+    }
+
+    // Home Customization & Shortcut Management
+    fun openAddShortcutDialog() {
+        _uiState.update { it.copy(showAddShortcutDialog = true, editingShortcut = null) }
+    }
+
+    fun openEditShortcutDialog(bookmark: BookmarkEntity) {
+        _uiState.update { it.copy(showAddShortcutDialog = true, editingShortcut = bookmark) }
+    }
+
+    fun dismissShortcutDialog() {
+        _uiState.update { it.copy(showAddShortcutDialog = false, editingShortcut = null) }
+    }
+
+    fun saveShortcut(title: String, rawUrl: String, accentColorArgb: Long) {
+        val editing = _uiState.value.editingShortcut
+        _uiState.update { it.copy(showAddShortcutDialog = false, editingShortcut = null) }
+        viewModelScope.launch {
+            if (editing == null) {
+                repository.addCustomShortcut(title, rawUrl, accentColorArgb)
+                showStatus("Shortcut added to Home")
+            } else {
+                repository.updateShortcut(editing, title, rawUrl, accentColorArgb)
+                showStatus("Shortcut updated")
+            }
+        }
+    }
+
+    fun setHomeWallpaper(wallpaper: HomeWallpaper) {
+        viewModelScope.launch { repository.setHomeWallpaper(wallpaper) }
+    }
+
+    fun setShowHomeClock(show: Boolean) {
+        viewModelScope.launch { repository.setShowHomeClock(show) }
+    }
+
+    fun setShowHomeQuickActions(show: Boolean) {
+        viewModelScope.launch { repository.setShowHomeQuickActions(show) }
+    }
+
+    fun setShowHomeRecents(show: Boolean) {
+        viewModelScope.launch { repository.setShowHomeRecents(show) }
+    }
+
+    fun setHomeGridColumns(columns: HomeGridColumns) {
+        viewModelScope.launch { repository.setHomeGridColumns(columns) }
+    }
+
+    fun setHomeCardSize(size: HomeCardSize) {
+        viewModelScope.launch { repository.setHomeCardSize(size) }
     }
 
     // Firefox Extension Management Actions
@@ -345,7 +555,7 @@ class BrowserViewModel(
     fun deleteBookmark(id: Long) {
         viewModelScope.launch {
             repository.deleteBookmark(id)
-            showStatus("Bookmark removed")
+            showStatus("Shortcut removed")
         }
     }
 
@@ -382,6 +592,10 @@ class BrowserViewModel(
         viewModelScope.launch { repository.setSearchEngine(engine) }
     }
 
+    fun toggleDesktopMode() {
+        setDesktopMode(!_uiState.value.settings.desktopMode)
+    }
+
     fun setDesktopMode(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDesktopMode(enabled)
@@ -389,7 +603,7 @@ class BrowserViewModel(
             if (!tab.isHome) {
                 _webCommands.tryEmit(WebCommand.Reload(tab.id))
             }
-            showStatus(if (enabled) "TV Desktop Layout ON" else "Mobile Layout ON")
+            showStatus(if (enabled) "Desktop Mode ON" else "Mobile Mode ON")
         }
     }
 
@@ -417,9 +631,6 @@ class BrowserViewModel(
         _uiState.update { it.copy(isWebFocused = focused) }
     }
 
-    /**
-     * Moves the virtual TV cursor and returns true if the cursor hit the top edge while moving up.
-     */
     fun moveCursor(dxSign: Int, dySign: Int, repeatBoost: Float = 1f): Boolean {
         val state = _uiState.value
         val step = state.settings.cursorSpeed.stepFraction * repeatBoost
@@ -667,6 +878,26 @@ class BrowserViewModel(
         }
     }
 
+    private fun DownloadEntity.toUiModel(live: LiveTransferMetrics?): DownloadUiItem {
+        val parsedStatus = runCatching { DownloadStatus.valueOf(status) }.getOrDefault(DownloadStatus.FAILED)
+        return DownloadUiItem(
+            id = id,
+            url = url,
+            fileName = fileName,
+            mimeType = mimeType,
+            totalBytes = live?.totalBytes?.takeIf { it > 0L } ?: totalBytes,
+            downloadedBytes = live?.downloadedBytes ?: downloadedBytes,
+            status = parsedStatus,
+            partCount = live?.partCount ?: partCount,
+            supportsRange = supportsRange,
+            localPath = localPath,
+            publicUri = publicUri,
+            errorMessage = errorMessage,
+            speedBytesPerSec = live?.speedBytesPerSec ?: 0L,
+            createdAt = createdAt,
+        )
+    }
+
     companion object {
         fun resolveInputToUrl(input: String, engine: SearchEngine): String {
             val trimmed = input.trim()
@@ -701,11 +932,12 @@ class BrowserViewModel(
         fun factory(
             repository: BrowserRepository,
             extensionManager: GeckoExtensionManager,
+            downloadManager: FoxDownloadManager,
         ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return BrowserViewModel(repository, extensionManager) as T
+                    return BrowserViewModel(repository, extensionManager, downloadManager) as T
                 }
             }
         }

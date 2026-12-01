@@ -25,3 +25,21 @@ data class HistoryEntity(
     val url: String,
     val visitedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "downloads")
+data class DownloadEntity(
+    @PrimaryKey val id: String,
+    val url: String,
+    val fileName: String,
+    val mimeType: String,
+    val totalBytes: Long,
+    val downloadedBytes: Long,
+    val status: String,
+    val partCount: Int,
+    val supportsRange: Boolean,
+    val localPath: String,
+    val publicUri: String?,
+    val errorMessage: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)

@@ -1,11 +1,14 @@
 package com.example.gecko
 
+import com.example.downloads.FoxDownloadManager
+import com.example.viewmodel.PendingDownloadRequest
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
 
 /**
  * Callbacks emitted by each tab's GeckoSession back into the browser state layer.
@@ -24,6 +27,7 @@ interface GeckoSessionCallbacks {
     fun onRequestNewTab(url: String, isPrivate: Boolean)
     fun onSessionRecovered(tabId: String)
     fun onLoadError(tabId: String, uri: String?, message: String)
+    fun onExternalDownload(request: PendingDownloadRequest)
 }
 
 /**
@@ -222,6 +226,28 @@ class GeckoSessionPool(
 
             override fun onKill(session: GeckoSession) {
                 recoverDeadSession(tabId, session)
+            }
+
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                val uri = response.uri
+                if (uri.isBlank()) return
+                val headersLower = response.headers.entries.associate { (k, v) -> k.lowercase() to v }
+                val disposition = headersLower["content-disposition"]
+                val contentType = headersLower["content-type"]
+                    ?.substringBefore(';')
+                    ?.trim()
+                    .orEmpty()
+                val contentLength = headersLower["content-length"]?.trim()?.toLongOrNull() ?: -1L
+                val fileName = FoxDownloadManager.guessFileNameFromUrl(uri, disposition)
+                val mime = contentType.ifBlank { FoxDownloadManager.guessMimeType(fileName) }
+                callbacks.onExternalDownload(
+                    PendingDownloadRequest(
+                        url = uri,
+                        fileName = fileName,
+                        mimeType = mime,
+                        contentLength = contentLength,
+                    )
+                )
             }
         }
 

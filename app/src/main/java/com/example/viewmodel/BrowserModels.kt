@@ -25,8 +25,77 @@ enum class CursorSpeed(val label: String, val stepFraction: Float) {
     FAST("Swift", 0.055f),
 }
 
+enum class HomeWallpaper(val label: String, val subtitle: String) {
+    OBSIDIAN_PURE("Obsidian", "Pure dark calm"),
+    EMBER_DUSK("Ember Dusk", "Subtle warm glow"),
+    DEEP_INDIGO("Deep Indigo", "Cool midnight aura"),
+    SLATE_WAVES("Slate Waves", "Minimal silk waves"),
+    CINEMA_HORIZON("Horizon", "Ambient cinema art"),
+}
+
+enum class HomeCardSize(val label: String, val heightDp: Int, val iconSizeDp: Int) {
+    COMPACT("Compact", 82, 36),
+    BALANCED("Balanced", 104, 44),
+    LARGE("Large", 128, 52),
+}
+
+enum class HomeGridColumns(val label: String, val tvColumns: Int, val compactColumns: Int) {
+    AUTO("Auto", 4, 2),
+    THREE("3 Cols", 3, 2),
+    FOUR("4 Cols", 4, 2),
+    FIVE("5 Cols", 5, 3),
+}
+
+enum class DownloadHandlerMode(val label: String) {
+    ASK("Ask Each Time"),
+    BUILTIN("FoxTV Turbo"),
+    ABDM("AB Download Mgr"),
+}
+
+enum class DownloadStatus(val label: String) {
+    QUEUED("Queued"),
+    DOWNLOADING("Downloading"),
+    PAUSED("Paused"),
+    COMPLETED("Completed"),
+    FAILED("Failed"),
+    SENT_TO_ABDM("Sent to ABDM"),
+}
+
+data class DownloadUiItem(
+    val id: String,
+    val url: String,
+    val fileName: String,
+    val mimeType: String,
+    val totalBytes: Long,
+    val downloadedBytes: Long,
+    val status: DownloadStatus,
+    val partCount: Int,
+    val supportsRange: Boolean,
+    val localPath: String,
+    val publicUri: String?,
+    val errorMessage: String?,
+    val speedBytesPerSec: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val progressFraction: Float
+        get() = when {
+            status == DownloadStatus.COMPLETED -> 1f
+            totalBytes > 0L -> (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
+}
+
+data class PendingDownloadRequest(
+    val url: String,
+    val fileName: String,
+    val mimeType: String,
+    val contentLength: Long,
+)
+
 enum class BrowserPanel {
     NONE,
+    DOWNLOADS,
+    CUSTOMIZE_HOME,
     EXTENSIONS,
     TABS,
     BOOKMARKS,
@@ -57,6 +126,11 @@ data class BrowserUiState(
     val activePanel: BrowserPanel = BrowserPanel.NONE,
     val bookmarks: List<BookmarkEntity> = emptyList(),
     val recentHistory: List<HistoryEntity> = emptyList(),
+    val downloads: List<DownloadUiItem> = emptyList(),
+    val pendingDownload: PendingDownloadRequest? = null,
+    val isAbdmInstalled: Boolean = false,
+    val editingShortcut: BookmarkEntity? = null,
+    val showAddShortcutDialog: Boolean = false,
     val settings: BrowserSettings = BrowserSettings(),
     val installedExtensions: List<InstalledExtensionUi> = emptyList(),
     val installingExtensionKeys: Set<String> = emptySet(),
@@ -74,6 +148,11 @@ data class BrowserUiState(
 
     val activeExtensionsCount: Int
         get() = installedExtensions.count { it.enabled }
+
+    val activeDownloadsCount: Int
+        get() = downloads.count {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+        }
 
     val isCurrentPageBookmarked: Boolean
         get() {

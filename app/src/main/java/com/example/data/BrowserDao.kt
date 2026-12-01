@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,6 +20,9 @@ interface BookmarkDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(bookmarks: List<BookmarkEntity>)
+
+    @Update
+    suspend fun update(bookmark: BookmarkEntity)
 
     @Query("DELETE FROM bookmarks WHERE url = :url")
     suspend fun deleteByUrl(url: String)
@@ -43,4 +47,49 @@ interface HistoryDao {
 
     @Query("DELETE FROM history")
     suspend fun clearAll()
+}
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<DownloadEntity>>
+
+    @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DownloadEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(download: DownloadEntity)
+
+    @Query(
+        "UPDATE downloads SET downloadedBytes = :downloadedBytes, totalBytes = :totalBytes, " +
+            "status = :status, partCount = :partCount, supportsRange = :supportsRange, " +
+            "updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateProgress(
+        id: String,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        status: String,
+        partCount: Int,
+        supportsRange: Boolean,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query(
+        "UPDATE downloads SET status = :status, errorMessage = :errorMessage, " +
+            "publicUri = :publicUri, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateStatus(
+        id: String,
+        status: String,
+        errorMessage: String? = null,
+        publicUri: String? = null,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM downloads WHERE status IN ('COMPLETED', 'FAILED', 'SENT_TO_ABDM')")
+    suspend fun clearFinished()
 }

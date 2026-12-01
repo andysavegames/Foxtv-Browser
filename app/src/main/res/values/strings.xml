@@ -55,4 +55,27 @@
     <string name="extension_prompt_allow">Allow &amp; Install</string>
     <string name="extension_prompt_cancel">Cancel</string>
     <string name="gecko_engine_badge">Gecko Engine</string>
+    <string name="nav_desktop_mode">Desktop</string>
+    <string name="nav_mobile_mode">Mobile</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="panel_downloads">Downloads</string>
+    <string name="panel_customize_home">Customize Home</string>
+    <string name="home_customize_button">Customize</string>
+    <string name="home_add_shortcut">Add Shortcut</string>
+    <string name="home_edit_shortcut">Edit Shortcut</string>
+    <string name="home_shortcuts_section">Pinned Shortcuts</string>
+    <string name="home_recent_section">Recent</string>
+    <string name="downloads_empty_title">No downloads yet</string>
+    <string name="downloads_empty_subtitle">Download files from any webpage or paste a direct file link above using FoxTV Turbo multi-part acceleration.</string>
+    <string name="downloads_add_url_hint">Paste direct file URL to accelerate…</string>
+    <string name="downloads_start_button">Download</string>
+    <string name="downloads_clear_completed">Clear Completed</string>
+    <string name="download_prompt_title">Download File</string>
+    <string name="download_prompt_turbo">Download with FoxTV Turbo</string>
+    <string name="download_prompt_abdm">Send to AB Download Manager</string>
+    <string name="download_abdm_not_installed">AB Download Manager not installed</string>
+    <string name="download_open_file">Open</string>
+    <string name="download_pause">Pause</string>
+    <string name="download_resume">Resume</string>
+    <string name="download_retry">Retry</string>
 </resources>

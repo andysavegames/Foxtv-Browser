@@ -45,6 +45,7 @@ import com.example.ui.theme.MidnightSlate
 import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.VirtualCursorOverlay
 import com.example.viewmodel.BrowserTab
+import com.example.viewmodel.PendingDownloadRequest
 import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.WebCommand
 import kotlinx.coroutines.flow.SharedFlow
@@ -89,6 +90,7 @@ fun GeckoBrowserViewport(
     onRequestNewTab: (url: String, isPrivate: Boolean) -> Unit,
     onSessionRecovered: (tabId: String) -> Unit,
     onLoadError: (tabId: String, uri: String?, message: String) -> Unit,
+    onExternalDownload: (PendingDownloadRequest) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val latestDesktopMode by rememberUpdatedState(desktopMode)
@@ -117,6 +119,8 @@ fun GeckoBrowserViewport(
                 override fun onSessionRecovered(tabId: String) = onSessionRecovered(tabId)
                 override fun onLoadError(tabId: String, uri: String?, message: String) =
                     onLoadError(tabId, uri, message)
+                override fun onExternalDownload(request: PendingDownloadRequest) =
+                    onExternalDownload(request)
             },
         )
     }

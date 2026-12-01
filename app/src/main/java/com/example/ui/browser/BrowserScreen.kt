@@ -67,7 +67,9 @@ fun BrowserScreen(
         if (!activeTab.isHome &&
             state.activePanel == BrowserPanel.NONE &&
             !state.isEditingAddress &&
-            state.pendingExtensionPrompt == null
+            state.pendingExtensionPrompt == null &&
+            state.pendingDownload == null &&
+            !state.showAddShortcutDialog
         ) {
             runCatching { webFocusRequester.requestFocus() }
         }
@@ -76,6 +78,12 @@ fun BrowserScreen(
     // Unified TV Remote Back key stack
     BackHandler {
         when {
+            state.showAddShortcutDialog -> {
+                viewModel.dismissShortcutDialog()
+            }
+            state.pendingDownload != null -> {
+                viewModel.dismissPendingDownload()
+            }
             state.pendingExtensionPrompt != null -> {
                 state.pendingExtensionPrompt?.onRespond(false, false)
             }
@@ -154,9 +162,11 @@ fun BrowserScreen(
                     activeTab = activeTab,
                     tabCount = state.tabs.size,
                     activeExtensionsCount = state.activeExtensionsCount,
+                    activeDownloadsCount = state.activeDownloadsCount,
                     addressInput = state.addressInput,
                     isEditingAddress = state.isEditingAddress,
                     isBookmarked = state.isCurrentPageBookmarked,
+                    desktopMode = state.settings.desktopMode,
                     remoteNavMode = state.settings.remoteNavMode,
                     trackerShieldEnabled = state.settings.trackerShieldEnabled,
                     showRemotePad = state.showRemotePad,
@@ -169,6 +179,7 @@ fun BrowserScreen(
                     onForward = viewModel::goForward,
                     onReloadOrStop = viewModel::reloadOrStop,
                     onHome = viewModel::navigateHome,
+                    onToggleDesktopMode = viewModel::toggleDesktopMode,
                     onToggleMode = viewModel::toggleRemoteNavMode,
                     onToggleBookmark = viewModel::toggleBookmarkForCurrentPage,
                     onOpenPanel = viewModel::openPanel,
@@ -229,6 +240,7 @@ fun BrowserScreen(
                     },
                     onSessionRecovered = viewModel::onSessionRecovered,
                     onLoadError = viewModel::onLoadError,
+                    onExternalDownload = viewModel::onExternalDownloadRequested,
                 )
 
                 if (activeTab.isHome) {
@@ -236,12 +248,14 @@ fun BrowserScreen(
                         isPrivate = activeTab.isPrivate,
                         bookmarks = state.bookmarks,
                         recentHistory = state.recentHistory,
-                        selectedEngine = state.settings.searchEngine,
+                        settings = state.settings,
                         activeExtensionsCount = state.activeExtensionsCount,
+                        activeDownloadsCount = state.activeDownloadsCount,
                         onOpenUrl = viewModel::openUrlInActiveTab,
                         onFocusSearchBar = { viewModel.setEditingAddress(true) },
-                        onSelectSearchEngine = viewModel::setSearchEngine,
+                        onToggleDesktopMode = viewModel::toggleDesktopMode,
                         onNewPrivateTab = { viewModel.createNewTab(isPrivate = true) },
+                        onAddShortcut = viewModel::openAddShortcutDialog,
                         onOpenPanel = viewModel::openPanel,
                     )
                 }
@@ -332,13 +346,15 @@ fun BrowserScreen(
             )
         }
 
-        // Slide-out TV Drawer (Extensions, Tabs, Bookmarks, History, Settings, Remote Guide)
+        // Slide-out TV Drawer (Downloads, Customize Home, Extensions, Tabs, Bookmarks, History, Settings)
         BrowserDrawerOverlay(
             panel = state.activePanel,
             tabs = state.tabs,
             activeTabId = state.activeTabId,
             bookmarks = state.bookmarks,
             history = state.recentHistory,
+            downloads = state.downloads,
+            isAbdmInstalled = state.isAbdmInstalled,
             settings = state.settings,
             installedExtensions = state.installedExtensions,
             installingExtensionKeys = state.installingExtensionKeys,
@@ -360,6 +376,23 @@ fun BrowserScreen(
             onDeleteBookmark = viewModel::deleteBookmark,
             onDeleteHistoryItem = viewModel::deleteHistoryItem,
             onClearHistory = viewModel::clearHistory,
+            onStartManualDownload = viewModel::startManualDownload,
+            onPauseDownload = viewModel::pauseDownload,
+            onResumeDownload = viewModel::resumeDownload,
+            onOpenDownloadedFile = viewModel::openDownloadedFile,
+            onSendDownloadToAbdm = viewModel::sendDownloadToAbdm,
+            onDeleteDownload = viewModel::deleteDownload,
+            onClearFinishedDownloads = viewModel::clearFinishedDownloads,
+            onSetDownloadHandlerMode = viewModel::setDownloadHandlerMode,
+            onSetDownloadThreadCount = viewModel::setDownloadThreadCount,
+            onSelectHomeWallpaper = viewModel::setHomeWallpaper,
+            onToggleHomeClock = viewModel::setShowHomeClock,
+            onToggleHomeQuickActions = viewModel::setShowHomeQuickActions,
+            onToggleHomeRecents = viewModel::setShowHomeRecents,
+            onSelectHomeCardSize = viewModel::setHomeCardSize,
+            onSelectHomeGridColumns = viewModel::setHomeGridColumns,
+            onAddShortcutClick = viewModel::openAddShortcutDialog,
+            onEditShortcutClick = viewModel::openEditShortcutDialog,
             onInstallFeaturedExtension = viewModel::installFeaturedExtension,
             onInstallCustomExtension = viewModel::installCustomExtension,
             onToggleExtensionEnabled = viewModel::setExtensionEnabled,
@@ -379,6 +412,27 @@ fun BrowserScreen(
         // TV-Native Extension Permission Approval Modal
         state.pendingExtensionPrompt?.let { prompt ->
             ExtensionPermissionDialog(prompt = prompt)
+        }
+
+        // TV-Native Download Prompt Modal (FoxTV Turbo vs AB Download Manager)
+        state.pendingDownload?.let { request ->
+            DownloadPromptDialog(
+                request = request,
+                threadCount = state.settings.downloadThreadCount,
+                isAbdmInstalled = state.isAbdmInstalled,
+                onDownloadBuiltIn = viewModel::confirmPendingDownloadBuiltIn,
+                onSendToAbdm = viewModel::confirmPendingDownloadAbdm,
+                onCancel = viewModel::dismissPendingDownload,
+            )
+        }
+
+        // TV-Native Add / Edit Speed Dial Shortcut Modal
+        if (state.showAddShortcutDialog) {
+            ShortcutEditorDialog(
+                existing = state.editingShortcut,
+                onSave = viewModel::saveShortcut,
+                onDismiss = viewModel::dismissShortcutDialog,
+            )
         }
 
         // Floating status pill toast

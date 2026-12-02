@@ -2,6 +2,7 @@ package com.example.data
 
 import android.net.Uri
 import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.DownloadDeleteBehavior
 import com.example.viewmodel.DownloadHandlerMode
 import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
@@ -195,6 +196,20 @@ class BrowserRepository(
     suspend fun setDownloadThreadCount(threads: Int) = preferences.setDownloadThreadCount(threads)
     suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) =
         preferences.setScreenOrientationMode(mode)
+    suspend fun setDownloadDeleteBehavior(behavior: DownloadDeleteBehavior) =
+        preferences.setDownloadDeleteBehavior(behavior)
+    suspend fun setDownloadFolder(treeUri: String, displayLabel: String) =
+        preferences.setDownloadFolder(treeUri, displayLabel)
+    suspend fun setOrganizeDownloadsByCategory(enabled: Boolean) =
+        preferences.setOrganizeDownloadsByCategory(enabled)
+    suspend fun setAutoHideToolbar(enabled: Boolean) = preferences.setAutoHideToolbar(enabled)
+    suspend fun setShowToolbarNavMode(show: Boolean) = preferences.setShowToolbarNavMode(show)
+    suspend fun setShowToolbarDesktopMode(show: Boolean) = preferences.setShowToolbarDesktopMode(show)
+    suspend fun setShowToolbarBookmark(show: Boolean) = preferences.setShowToolbarBookmark(show)
+    suspend fun setShowToolbarDownloads(show: Boolean) = preferences.setShowToolbarDownloads(show)
+    suspend fun setShowToolbarExtensions(show: Boolean) = preferences.setShowToolbarExtensions(show)
+    suspend fun setShowToolbarTabs(show: Boolean) = preferences.setShowToolbarTabs(show)
+    suspend fun setShowToolbarRemotePad(show: Boolean) = preferences.setShowToolbarRemotePad(show)
 
     private fun normalizeShortcutUrl(raw: String): String? {
         val trimmed = raw.trim()

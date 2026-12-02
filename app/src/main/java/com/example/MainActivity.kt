@@ -18,6 +18,7 @@ import com.example.data.BrowserRepository
 import com.example.downloads.FoxDownloadManager
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoRuntimeHolder
+import com.example.gecko.GeckoStorageCleaner
 import com.example.gecko.TvMemoryProfile
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
@@ -50,9 +51,10 @@ class MainActivity : ComponentActivity() {
             downloadDao = db.downloadDao(),
             preferences = BrowserPreferences(applicationContext),
         )
-        val extensionManager = GeckoExtensionManager(geckoRuntime)
+        val extensionManager = GeckoExtensionManager(applicationContext, geckoRuntime)
         val downloadManager = FoxDownloadManager(applicationContext, db.downloadDao())
-        BrowserViewModel.factory(repository, extensionManager, downloadManager)
+        val storageCleaner = GeckoStorageCleaner(applicationContext, geckoRuntime)
+        BrowserViewModel.factory(repository, extensionManager, downloadManager, storageCleaner)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

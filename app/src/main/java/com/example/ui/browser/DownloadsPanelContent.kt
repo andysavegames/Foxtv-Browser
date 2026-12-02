@@ -71,7 +71,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvIconButton
-import com.example.viewmodel.DownloadHandlerMode
 import com.example.viewmodel.DownloadStatus
 import com.example.viewmodel.DownloadUiItem
 import com.example.viewmodel.PendingDownloadRequest
@@ -85,7 +84,6 @@ private enum class DownloadFilter(val label: String) {
 @Composable
 fun DownloadsPanelContent(
     downloads: List<DownloadUiItem>,
-    handlerMode: DownloadHandlerMode,
     threadCount: Int,
     isAbdmInstalled: Boolean,
     onStartManualDownload: (String) -> Unit,
@@ -95,8 +93,6 @@ fun DownloadsPanelContent(
     onSendToAbdm: (DownloadUiItem) -> Unit,
     onDelete: (DownloadUiItem) -> Unit,
     onClearCompleted: () -> Unit,
-    onSetHandlerMode: (DownloadHandlerMode) -> Unit,
-    onSetThreadCount: (Int) -> Unit,
 ) {
     var urlInput by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(DownloadFilter.ALL) }
@@ -207,68 +203,6 @@ fun DownloadsPanelContent(
                                 .weight(1f)
                                 .testTag("download_start_url_button"),
                         )
-                    }
-                }
-            }
-        }
-
-        // Engine & Parallel Parts Compact Controls
-        item(key = "downloads_engine_controls") {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = ElevatedSlate.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Multi-Part Threads",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary,
-                        )
-                        Text(
-                            text = if (isAbdmInstalled) "ABDM Detected" else "ABDM Not Installed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isAbdmInstalled) EmeraldSafe else TextMuted,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(2, 4, 8).forEach { count ->
-                            TvActionPill(
-                                label = "$count Parts",
-                                selected = threadCount == count,
-                                onClick = { onSetThreadCount(count) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        DownloadHandlerMode.entries.forEach { mode ->
-                            TvActionPill(
-                                label = when (mode) {
-                                    DownloadHandlerMode.ASK -> "Ask"
-                                    DownloadHandlerMode.BUILTIN -> "Turbo"
-                                    DownloadHandlerMode.ABDM -> "ABDM"
-                                },
-                                selected = handlerMode == mode,
-                                onClick = { onSetHandlerMode(mode) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
                     }
                 }
             }
@@ -656,6 +590,106 @@ fun DownloadPromptDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("download_prompt_cancel_btn"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DownloadDeleteConfirmDialog(
+    item: DownloadUiItem,
+    onDeleteHistoryOnly: () -> Unit,
+    onDeletePermanent: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primaryFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(item.id) {
+        runCatching { primaryFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ObsidianMidnight.copy(alpha = 0.78f))
+            .testTag("download_delete_dialog"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(min = 300.dp, max = 460.dp)
+                .fillMaxWidth(0.9f),
+            shape = RoundedCornerShape(24.dp),
+            color = MidnightSlate,
+            border = BorderStroke(1.5.dp, CrimsonAlert.copy(alpha = 0.6f)),
+            shadowElevation = 24.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .background(CrimsonAlert.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = CrimsonAlert,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.download_delete_dialog_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = item.fileName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvActionPill(
+                        label = stringResource(R.string.download_delete_history_btn),
+                        selected = true,
+                        focusColor = EmberOrange,
+                        onClick = onDeleteHistoryOnly,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(primaryFocusRequester)
+                            .testTag("download_delete_history_btn"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.download_delete_permanent_btn),
+                        icon = Icons.Rounded.DeleteOutline,
+                        focusColor = CrimsonAlert,
+                        onClick = onDeletePermanent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_delete_permanent_btn"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.extension_prompt_cancel),
+                        focusColor = TextSecondary,
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("download_delete_cancel_btn"),
                     )
                 }
             }

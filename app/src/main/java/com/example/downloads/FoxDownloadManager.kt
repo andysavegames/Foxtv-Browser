@@ -119,19 +119,41 @@ class FoxDownloadManager(
         return launched
     }
 
+    fun configureDestinationFolder(
+        treeUri: Uri,
+        organizeByCategory: Boolean,
+        onComplete: (success: Boolean, displayLabel: String) -> Unit,
+    ) {
+        scope.launch {
+            val granted = DownloadDestinationHelper.takePersistableFolderPermission(context, treeUri)
+            val initialized = DownloadDestinationHelper.initializeDestinationFolders(
+                context = context,
+                treeUri = treeUri,
+                organizeByCategory = organizeByCategory,
+            )
+            val label = DownloadDestinationHelper.formatTreeUriLabel(treeUri)
+            onComplete(granted || initialized, label)
+        }
+    }
+
     fun enqueueDownload(
         url: String,
         suggestedFileName: String? = null,
         mimeType: String? = null,
         contentLength: Long = -1L,
         threadCount: Int = 4,
+        customFolderTreeUri: String = "",
+        organizeByCategory: Boolean = true,
     ): String {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val rawName = suggestedFileName?.takeIf { it.isNotBlank() } ?: guessFileNameFromUrl(url)
-        val safeName = ensureUniqueFileName(sanitizeFileName(rawName))
-        val targetFile = File(getDownloadsDir(), safeName)
-        val resolvedMime = mimeType?.takeIf { it.isNotBlank() } ?: guessMimeType(safeName)
+        val cleanName = sanitizeFileName(rawName)
+        val resolvedMime = mimeType?.takeIf { it.isNotBlank() } ?: guessMimeType(cleanName)
+        val category = DownloadDestinationHelper.classifyCategory(cleanName, resolvedMime)
+        val targetDir = getDownloadsDir(category = category, organizeByCategory = organizeByCategory)
+        val safeName = ensureUniqueFileName(targetDir, cleanName)
+        val targetFile = File(targetDir, safeName)
         val threads = threadCount.coerceIn(1, 8)
 
         scope.launch {
@@ -152,7 +174,12 @@ class FoxDownloadManager(
                 updatedAt = now,
             )
             downloadDao.upsert(entity)
-            launchTransferJob(entity, threads)
+            launchTransferJob(
+                entity = entity,
+                requestedThreads = threads,
+                customFolderTreeUri = customFolderTreeUri,
+                organizeByCategory = organizeByCategory,
+            )
         }
         return id
     }
@@ -174,27 +201,45 @@ class FoxDownloadManager(
         }
     }
 
-    fun resumeDownload(id: String, preferredThreads: Int = 4) {
+    fun resumeDownload(
+        id: String,
+        preferredThreads: Int = 4,
+        customFolderTreeUri: String = "",
+        organizeByCategory: Boolean = true,
+    ) {
         if (activeJobs.containsKey(id)) return
         scope.launch {
             val entity = downloadDao.getById(id) ?: return@launch
             if (entity.status == DownloadStatus.COMPLETED.name) return@launch
             downloadDao.updateStatus(id, DownloadStatus.QUEUED.name, errorMessage = null)
-            launchTransferJob(entity, entity.partCount.coerceAtLeast(1).coerceAtMost(preferredThreads.coerceIn(1, 8)))
+            launchTransferJob(
+                entity = entity,
+                requestedThreads = entity.partCount.coerceAtLeast(1).coerceAtMost(preferredThreads.coerceIn(1, 8)),
+                customFolderTreeUri = customFolderTreeUri,
+                organizeByCategory = organizeByCategory,
+            )
         }
     }
 
-    fun deleteDownload(item: DownloadUiItem) {
+    fun deleteDownload(item: DownloadUiItem, deleteLocalFile: Boolean = true) {
         activeJobs.remove(item.id)?.cancel()
         _liveMetrics.update { it - item.id }
         scope.launch {
-            if (item.localPath.isNotBlank()) {
-                runCatching { File(item.localPath).delete() }
-                runCatching { File("${item.localPath}.part").delete() }
-                runCatching { File("${item.localPath}.parts").delete() }
-            }
-            item.publicUri?.let { uriStr ->
-                runCatching { context.contentResolver.delete(Uri.parse(uriStr), null, null) }
+            if (deleteLocalFile) {
+                if (item.localPath.isNotBlank()) {
+                    runCatching { File(item.localPath).delete() }
+                    runCatching { File("${item.localPath}.part").delete() }
+                    runCatching { File("${item.localPath}.parts").delete() }
+                }
+                item.publicUri?.let { uriStr ->
+                    DownloadDestinationHelper.deleteSafOrMediaUri(context, uriStr)
+                }
+            } else {
+                // Keep completed file intact; only clean up unfinished partial temp files if any
+                if (item.localPath.isNotBlank() && item.status != DownloadStatus.COMPLETED) {
+                    runCatching { File("${item.localPath}.part").delete() }
+                    runCatching { File("${item.localPath}.parts").delete() }
+                }
             }
             downloadDao.deleteById(item.id)
         }
@@ -237,11 +282,21 @@ class FoxDownloadManager(
         activeJobs.clear()
     }
 
-    private fun launchTransferJob(entity: DownloadEntity, requestedThreads: Int) {
+    private fun launchTransferJob(
+        entity: DownloadEntity,
+        requestedThreads: Int,
+        customFolderTreeUri: String,
+        organizeByCategory: Boolean,
+    ) {
         activeJobs[entity.id]?.cancel()
         val job = scope.launch {
             try {
-                executeDownload(entity, requestedThreads)
+                executeDownload(
+                    entity = entity,
+                    requestedThreads = requestedThreads,
+                    customFolderTreeUri = customFolderTreeUri,
+                    organizeByCategory = organizeByCategory,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -258,7 +313,12 @@ class FoxDownloadManager(
         activeJobs[entity.id] = job
     }
 
-    private suspend fun executeDownload(entity: DownloadEntity, requestedThreads: Int) {
+    private suspend fun executeDownload(
+        entity: DownloadEntity,
+        requestedThreads: Int,
+        customFolderTreeUri: String,
+        organizeByCategory: Boolean,
+    ) {
         val targetFile = File(entity.localPath).apply { parentFile?.mkdirs() }
         val partFile = File("${entity.localPath}.part")
         val metaFile = File("${entity.localPath}.parts")
@@ -310,7 +370,17 @@ class FoxDownloadManager(
         metaFile.delete()
 
         val finalSize = targetFile.length().coerceAtLeast(totalBytes.coerceAtLeast(0L))
-        val exportedUri = exportToPublicDownloads(targetFile, entity.fileName, entity.mimeType)
+        val exportedUri = exportToDestination(
+            sourceFile = targetFile,
+            fileName = entity.fileName,
+            mimeType = entity.mimeType,
+            customFolderTreeUri = customFolderTreeUri,
+            organizeByCategory = organizeByCategory,
+        )
+        // Avoid double storage usage on older Android TVs once verified export succeeded
+        if (!exportedUri.isNullOrBlank()) {
+            runCatching { targetFile.delete() }
+        }
 
         _liveMetrics.update { it - entity.id }
         downloadDao.updateProgress(
@@ -618,14 +688,53 @@ class FoxDownloadManager(
         }
     }
 
-    private fun exportToPublicDownloads(sourceFile: File, fileName: String, mimeType: String): String? {
+    private fun exportToDestination(
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        customFolderTreeUri: String,
+        organizeByCategory: Boolean,
+    ): String? {
+        if (customFolderTreeUri.isNotBlank()) {
+            val safUri = runCatching { Uri.parse(customFolderTreeUri) }.getOrNull()?.let { treeUri ->
+                DownloadDestinationHelper.exportToSafTree(
+                    context = context,
+                    treeUri = treeUri,
+                    sourceFile = sourceFile,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    organizeByCategory = organizeByCategory,
+                )
+            }
+            if (!safUri.isNullOrBlank()) return safUri
+        }
+        return exportToPublicDownloads(
+            sourceFile = sourceFile,
+            fileName = fileName,
+            mimeType = mimeType,
+            organizeByCategory = organizeByCategory,
+        )
+    }
+
+    private fun exportToPublicDownloads(
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        organizeByCategory: Boolean,
+    ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val category = DownloadDestinationHelper.classifyCategory(fileName, mimeType)
+        val relativePath = if (organizeByCategory) {
+            "${Environment.DIRECTORY_DOWNLOADS}/${DownloadDestinationHelper.BROWSER_ROOT_FOLDER}/${category.folderName}"
+        } else {
+            "${Environment.DIRECTORY_DOWNLOADS}/${DownloadDestinationHelper.BROWSER_ROOT_FOLDER}"
+        }
         return runCatching {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FoxTV")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
@@ -641,15 +750,19 @@ class FoxDownloadManager(
         }.getOrNull()
     }
 
-    private fun getDownloadsDir(): File {
+    private fun getDownloadsDir(
+        category: DownloadCategory,
+        organizeByCategory: Boolean,
+    ): File {
         val extDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-        val dir = extDir ?: File(context.filesDir, "downloads")
-        if (!dir.exists()) dir.mkdirs()
-        return dir
+        val baseDir = extDir ?: File(context.filesDir, "downloads")
+        val browserDir = File(baseDir, DownloadDestinationHelper.BROWSER_ROOT_FOLDER)
+        val targetDir = if (organizeByCategory) File(browserDir, category.folderName) else browserDir
+        if (!targetDir.exists()) targetDir.mkdirs()
+        return targetDir
     }
 
-    private fun ensureUniqueFileName(fileName: String): String {
-        val dir = getDownloadsDir()
+    private fun ensureUniqueFileName(dir: File, fileName: String): String {
         var candidate = File(dir, fileName)
         if (!candidate.exists()) return fileName
         val dot = fileName.lastIndexOf('.')

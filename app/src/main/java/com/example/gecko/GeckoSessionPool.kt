@@ -28,6 +28,7 @@ interface GeckoSessionCallbacks {
     fun onSessionRecovered(tabId: String)
     fun onLoadError(tabId: String, uri: String?, message: String)
     fun onExternalDownload(request: PendingDownloadRequest)
+    fun onScrollDirection(tabId: String, scrollingDown: Boolean)
 }
 
 /**
@@ -46,6 +47,7 @@ class GeckoSessionPool(
     private val savedStates = mutableMapOf<String, GeckoSession.SessionState>()
     private val lastUrls = mutableMapOf<String, String>()
     private val lastAccessedMs = mutableMapOf<String, Long>()
+    private val lastScrollY = mutableMapOf<String, Int>()
 
     fun getOrCreate(
         tabId: String,
@@ -153,6 +155,7 @@ class GeckoSessionPool(
         savedStates.keys.retainAll(aliveTabIds)
         lastUrls.keys.retainAll(aliveTabIds)
         lastAccessedMs.keys.retainAll(aliveTabIds)
+        lastScrollY.keys.retainAll(aliveTabIds)
     }
 
     fun closeAll() {
@@ -161,6 +164,7 @@ class GeckoSessionPool(
         savedStates.clear()
         lastUrls.clear()
         lastAccessedMs.clear()
+        lastScrollY.clear()
     }
 
     private fun recoverDeadSession(tabId: String, session: GeckoSession) {
@@ -334,6 +338,27 @@ class GeckoSessionPool(
                 event: ContentBlocking.BlockEvent,
             ) {
                 callbacks.onTrackerBlocked(tabId)
+            }
+        }
+
+        session.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                val previous = lastScrollY[tabId] ?: scrollY
+                val delta = scrollY - previous
+                when {
+                    scrollY <= 12 -> {
+                        lastScrollY[tabId] = scrollY
+                        callbacks.onScrollDirection(tabId, scrollingDown = false)
+                    }
+                    delta > 42 -> {
+                        lastScrollY[tabId] = scrollY
+                        callbacks.onScrollDirection(tabId, scrollingDown = true)
+                    }
+                    delta < -32 -> {
+                        lastScrollY[tabId] = scrollY
+                        callbacks.onScrollDirection(tabId, scrollingDown = false)
+                    }
+                }
             }
         }
 

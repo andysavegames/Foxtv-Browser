@@ -58,6 +58,12 @@ enum class DownloadHandlerMode(val label: String) {
     ABDM("AB Download Mgr"),
 }
 
+enum class DownloadDeleteBehavior(val label: String) {
+    ASK("Ask"),
+    HISTORY_ONLY("History Only"),
+    PERMANENT("Permanent"),
+}
+
 enum class DownloadStatus(val label: String) {
     QUEUED("Queued"),
     DOWNLOADING("Downloading"),
@@ -140,6 +146,7 @@ data class BrowserUiState(
     val recentHistory: List<HistoryEntity> = emptyList(),
     val downloads: List<DownloadUiItem> = emptyList(),
     val pendingDownload: PendingDownloadRequest? = null,
+    val pendingDeleteDownload: DownloadUiItem? = null,
     val isAbdmInstalled: Boolean = false,
     val editingShortcut: BookmarkEntity? = null,
     val showAddShortcutDialog: Boolean = false,
@@ -149,12 +156,15 @@ data class BrowserUiState(
     val pendingExtensionPrompt: ExtensionInstallPrompt? = null,
     val extensionError: String? = null,
     val isFullscreenVideo: Boolean = false,
+    val isToolbarHidden: Boolean = false,
     val cursorXFraction: Float = 0.5f,
     val cursorYFraction: Float = 0.45f,
     val isWebFocused: Boolean = false,
     val showRemotePad: Boolean = false,
     val statusBanner: String? = null,
     val downloadPopup: DownloadPopupState? = null,
+    val cacheSizeBytes: Long = 0L,
+    val isClearingStorage: Boolean = false,
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()

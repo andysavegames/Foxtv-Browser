@@ -1,6 +1,8 @@
 package com.example.ui.browser
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,15 +35,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -51,6 +58,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +83,8 @@ import com.example.R
 import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
+import com.example.downloads.DownloadDestinationHelper
+import com.example.downloads.FoxDownloadManager
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.InstalledExtensionUi
 import com.example.gecko.TvMemoryProfile
@@ -95,6 +105,7 @@ import com.example.ui.tv.TvIconButton
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.DownloadDeleteBehavior
 import com.example.viewmodel.DownloadHandlerMode
 import com.example.viewmodel.DownloadUiItem
 import com.example.viewmodel.HomeCardSize
@@ -118,6 +129,8 @@ fun BrowserDrawerOverlay(
     installedExtensions: List<InstalledExtensionUi>,
     installingExtensionKeys: Set<String>,
     extensionError: String?,
+    cacheSizeBytes: Long,
+    isClearingStorage: Boolean,
     showRemotePad: Boolean,
     onClose: () -> Unit,
     onSwitchPanel: (BrowserPanel) -> Unit,
@@ -138,6 +151,10 @@ fun BrowserDrawerOverlay(
     onClearFinishedDownloads: () -> Unit,
     onSetDownloadHandlerMode: (DownloadHandlerMode) -> Unit,
     onSetDownloadThreadCount: (Int) -> Unit,
+    onSetDownloadDeleteBehavior: (DownloadDeleteBehavior) -> Unit,
+    onSelectDownloadFolder: (Uri) -> Unit,
+    onResetDownloadFolder: () -> Unit,
+    onSetOrganizeDownloadsByCategory: (Boolean) -> Unit,
     onSelectHomeWallpaper: (HomeWallpaper) -> Unit,
     onToggleHomeClock: (Boolean) -> Unit,
     onToggleHomeQuickActions: (Boolean) -> Unit,
@@ -147,7 +164,8 @@ fun BrowserDrawerOverlay(
     onAddShortcutClick: () -> Unit,
     onEditShortcutClick: (BookmarkEntity) -> Unit,
     onInstallFeaturedExtension: (FeaturedExtension) -> Unit,
-    onInstallCustomExtension: (String) -> Unit,
+    onInstallExtensionFile: (Uri) -> Unit,
+    onInstallExtensionFolder: (Uri) -> Unit,
     onToggleExtensionEnabled: (String, Boolean) -> Unit,
     onToggleExtensionPrivate: (String, Boolean) -> Unit,
     onOpenExtensionOptions: (InstalledExtensionUi) -> Unit,
@@ -160,6 +178,17 @@ fun BrowserDrawerOverlay(
     onSetTrackerShield: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
+    onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetShowToolbarNavMode: (Boolean) -> Unit,
+    onSetShowToolbarDesktopMode: (Boolean) -> Unit,
+    onSetShowToolbarBookmark: (Boolean) -> Unit,
+    onSetShowToolbarDownloads: (Boolean) -> Unit,
+    onSetShowToolbarExtensions: (Boolean) -> Unit,
+    onSetShowToolbarTabs: (Boolean) -> Unit,
+    onSetShowToolbarRemotePad: (Boolean) -> Unit,
+    onClearCacheOnly: () -> Unit,
+    onClearCookiesOnly: () -> Unit,
+    onClearCacheAndCookies: () -> Unit,
     onToggleRemotePad: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -314,7 +343,6 @@ fun BrowserDrawerOverlay(
                         when (panel) {
                             BrowserPanel.DOWNLOADS -> DownloadsPanelContent(
                                 downloads = downloads,
-                                handlerMode = settings.downloadHandlerMode,
                                 threadCount = settings.downloadThreadCount,
                                 isAbdmInstalled = isAbdmInstalled,
                                 onStartManualDownload = onStartManualDownload,
@@ -324,8 +352,6 @@ fun BrowserDrawerOverlay(
                                 onSendToAbdm = onSendDownloadToAbdm,
                                 onDelete = onDeleteDownload,
                                 onClearCompleted = onClearFinishedDownloads,
-                                onSetHandlerMode = onSetDownloadHandlerMode,
-                                onSetThreadCount = onSetDownloadThreadCount,
                             )
                             BrowserPanel.CUSTOMIZE_HOME -> CustomizeHomePanelContent(
                                 settings = settings,
@@ -345,7 +371,8 @@ fun BrowserDrawerOverlay(
                                 installingKeys = installingExtensionKeys,
                                 extensionError = extensionError,
                                 onInstallFeatured = onInstallFeaturedExtension,
-                                onInstallCustom = onInstallCustomExtension,
+                                onInstallExtensionFile = onInstallExtensionFile,
+                                onInstallExtensionFolder = onInstallExtensionFolder,
                                 onToggleEnabled = onToggleExtensionEnabled,
                                 onTogglePrivate = onToggleExtensionPrivate,
                                 onOpenOptions = onOpenExtensionOptions,
@@ -374,6 +401,9 @@ fun BrowserDrawerOverlay(
                             BrowserPanel.SETTINGS -> SettingsPanelContent(
                                 settings = settings,
                                 memoryProfile = memoryProfile,
+                                isAbdmInstalled = isAbdmInstalled,
+                                cacheSizeBytes = cacheSizeBytes,
+                                isClearingStorage = isClearingStorage,
                                 showRemotePad = showRemotePad,
                                 onSetRemoteNavMode = onSetRemoteNavMode,
                                 onSetCursorSpeed = onSetCursorSpeed,
@@ -382,6 +412,23 @@ fun BrowserDrawerOverlay(
                                 onSetTrackerShield = onSetTrackerShield,
                                 onAdjustZoom = onAdjustZoom,
                                 onSetScreenOrientation = onSetScreenOrientation,
+                                onSetAutoHideToolbar = onSetAutoHideToolbar,
+                                onSetShowToolbarNavMode = onSetShowToolbarNavMode,
+                                onSetShowToolbarDesktopMode = onSetShowToolbarDesktopMode,
+                                onSetShowToolbarBookmark = onSetShowToolbarBookmark,
+                                onSetShowToolbarDownloads = onSetShowToolbarDownloads,
+                                onSetShowToolbarExtensions = onSetShowToolbarExtensions,
+                                onSetShowToolbarTabs = onSetShowToolbarTabs,
+                                onSetShowToolbarRemotePad = onSetShowToolbarRemotePad,
+                                onSetDownloadHandlerMode = onSetDownloadHandlerMode,
+                                onSetDownloadThreadCount = onSetDownloadThreadCount,
+                                onSetDownloadDeleteBehavior = onSetDownloadDeleteBehavior,
+                                onSelectDownloadFolder = onSelectDownloadFolder,
+                                onResetDownloadFolder = onResetDownloadFolder,
+                                onSetOrganizeDownloadsByCategory = onSetOrganizeDownloadsByCategory,
+                                onClearCacheOnly = onClearCacheOnly,
+                                onClearCookiesOnly = onClearCookiesOnly,
+                                onClearCacheAndCookies = onClearCacheAndCookies,
                                 onToggleRemotePad = onToggleRemotePad,
                                 onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
                                 onOpenDownloads = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
@@ -693,6 +740,9 @@ private fun HistoryPanelContent(
 private fun SettingsPanelContent(
     settings: BrowserSettings,
     memoryProfile: TvMemoryProfile,
+    isAbdmInstalled: Boolean,
+    cacheSizeBytes: Long,
+    isClearingStorage: Boolean,
     showRemotePad: Boolean,
     onSetRemoteNavMode: (RemoteNavMode) -> Unit,
     onSetCursorSpeed: (CursorSpeed) -> Unit,
@@ -701,11 +751,36 @@ private fun SettingsPanelContent(
     onSetTrackerShield: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
+    onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetShowToolbarNavMode: (Boolean) -> Unit,
+    onSetShowToolbarDesktopMode: (Boolean) -> Unit,
+    onSetShowToolbarBookmark: (Boolean) -> Unit,
+    onSetShowToolbarDownloads: (Boolean) -> Unit,
+    onSetShowToolbarExtensions: (Boolean) -> Unit,
+    onSetShowToolbarTabs: (Boolean) -> Unit,
+    onSetShowToolbarRemotePad: (Boolean) -> Unit,
+    onSetDownloadHandlerMode: (DownloadHandlerMode) -> Unit,
+    onSetDownloadThreadCount: (Int) -> Unit,
+    onSetDownloadDeleteBehavior: (DownloadDeleteBehavior) -> Unit,
+    onSelectDownloadFolder: (Uri) -> Unit,
+    onResetDownloadFolder: () -> Unit,
+    onSetOrganizeDownloadsByCategory: (Boolean) -> Unit,
+    onClearCacheOnly: () -> Unit,
+    onClearCookiesOnly: () -> Unit,
+    onClearCacheAndCookies: () -> Unit,
     onToggleRemotePad: () -> Unit,
     onOpenCustomizeHome: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
 ) {
+    val downloadFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            onSelectDownloadFolder(treeUri)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -774,6 +849,399 @@ private fun SettingsPanelContent(
                         .weight(1f)
                         .testTag("orientation_portrait_button"),
                 )
+            }
+        }
+
+        item(key = "settings_auto_hide_toolbar") {
+            SettingsToggleRow(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(R.string.settings_auto_hide_toolbar_title),
+                subtitle = stringResource(R.string.settings_auto_hide_toolbar_subtitle),
+                checked = settings.autoHideToolbar,
+                onToggle = { onSetAutoHideToolbar(!settings.autoHideToolbar) },
+            )
+        }
+
+        item(key = "settings_customize_toolbar") {
+            SectionLabel(stringResource(R.string.settings_customize_toolbar_title))
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ElevatedSlate.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_customize_toolbar_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvActionPill(
+                            label = "Cursor / D-Pad",
+                            icon = Icons.Rounded.Mouse,
+                            selected = settings.showToolbarNavMode,
+                            onClick = { onSetShowToolbarNavMode(!settings.showToolbarNavMode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_nav_mode"),
+                        )
+                        TvActionPill(
+                            label = "Desktop",
+                            icon = Icons.Rounded.DesktopWindows,
+                            selected = settings.showToolbarDesktopMode,
+                            onClick = { onSetShowToolbarDesktopMode(!settings.showToolbarDesktopMode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_desktop"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvActionPill(
+                            label = "Downloads",
+                            icon = Icons.Rounded.Download,
+                            selected = settings.showToolbarDownloads,
+                            onClick = { onSetShowToolbarDownloads(!settings.showToolbarDownloads) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_downloads"),
+                        )
+                        TvActionPill(
+                            label = "Extensions",
+                            icon = Icons.Rounded.Extension,
+                            selected = settings.showToolbarExtensions,
+                            onClick = { onSetShowToolbarExtensions(!settings.showToolbarExtensions) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_extensions"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvActionPill(
+                            label = "Bookmark",
+                            icon = Icons.Rounded.Bookmark,
+                            selected = settings.showToolbarBookmark,
+                            onClick = { onSetShowToolbarBookmark(!settings.showToolbarBookmark) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_bookmark"),
+                        )
+                        TvActionPill(
+                            label = "Tabs",
+                            icon = Icons.Rounded.Tab,
+                            selected = settings.showToolbarTabs,
+                            onClick = { onSetShowToolbarTabs(!settings.showToolbarTabs) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("toolbar_toggle_tabs"),
+                        )
+                    }
+                    TvActionPill(
+                        label = "TV Remote Pad",
+                        icon = Icons.Rounded.Gamepad,
+                        selected = settings.showToolbarRemotePad,
+                        onClick = { onSetShowToolbarRemotePad(!settings.showToolbarRemotePad) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("toolbar_toggle_remote_pad"),
+                    )
+                }
+            }
+        }
+
+        item(key = "settings_download_manager") {
+            SectionLabel(stringResource(R.string.settings_download_section))
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ElevatedSlate.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val destinationPreview = DownloadDestinationHelper.formatDestinationPreview(
+                        customFolderLabel = settings.downloadFolderLabel,
+                        organizeByCategory = settings.organizeDownloadsByCategory,
+                    )
+                    val hasCustomFolder = settings.downloadFolderTreeUri.isNotBlank()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_download_destination_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                        )
+                        Text(
+                            text = if (hasCustomFolder) "Custom" else "Default",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hasCustomFolder) EmeraldSafe else TextMuted,
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianMidnight.copy(alpha = 0.6f),
+                        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = destinationPreview,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmberOrange,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("settings_download_destination_path"),
+                            )
+                            if (settings.organizeDownloadsByCategory) {
+                                Text(
+                                    text = stringResource(R.string.settings_download_categories_preview),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TvActionPill(
+                            label = stringResource(R.string.settings_download_choose_folder),
+                            icon = Icons.Rounded.FolderOpen,
+                            selected = true,
+                            focusColor = EmberOrange,
+                            onClick = { downloadFolderPickerLauncher.launch(null) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_download_choose_folder_btn"),
+                        )
+                        if (hasCustomFolder) {
+                            TvActionPill(
+                                label = stringResource(R.string.settings_download_reset_folder),
+                                icon = Icons.Rounded.Restore,
+                                focusColor = TextSecondary,
+                                onClick = onResetDownloadFolder,
+                                modifier = Modifier.testTag("settings_download_reset_folder_btn"),
+                            )
+                        }
+                    }
+
+                    SettingsToggleRow(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = stringResource(R.string.settings_download_categories_title),
+                        subtitle = stringResource(R.string.settings_download_categories_subtitle),
+                        checked = settings.organizeDownloadsByCategory,
+                        onToggle = { onSetOrganizeDownloadsByCategory(!settings.organizeDownloadsByCategory) },
+                        accentColor = EmeraldSafe,
+                    )
+
+                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Multi-Part Threads",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                        )
+                        Text(
+                            text = if (isAbdmInstalled) "ABDM Detected" else "ABDM Not Installed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isAbdmInstalled) EmeraldSafe else TextMuted,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(2, 4, 8).forEach { count ->
+                            TvActionPill(
+                                label = "$count Parts",
+                                selected = settings.downloadThreadCount == count,
+                                onClick = { onSetDownloadThreadCount(count) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_threads_$count"),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Download Handler",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DownloadHandlerMode.entries.forEach { mode ->
+                            TvActionPill(
+                                label = when (mode) {
+                                    DownloadHandlerMode.ASK -> "Ask"
+                                    DownloadHandlerMode.BUILTIN -> "Turbo"
+                                    DownloadHandlerMode.ABDM -> "ABDM"
+                                },
+                                selected = settings.downloadHandlerMode == mode,
+                                onClick = { onSetDownloadHandlerMode(mode) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_dl_handler_${mode.name.lowercase()}"),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_delete_behavior_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TvActionPill(
+                            label = stringResource(R.string.delete_behavior_ask),
+                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.ASK,
+                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.ASK) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_delete_ask"),
+                        )
+                        TvActionPill(
+                            label = stringResource(R.string.delete_behavior_history),
+                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.HISTORY_ONLY,
+                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.HISTORY_ONLY) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_delete_history"),
+                        )
+                        TvActionPill(
+                            label = stringResource(R.string.delete_behavior_permanent),
+                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.PERMANENT,
+                            focusColor = CrimsonAlert,
+                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.PERMANENT) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_delete_permanent"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "settings_storage_privacy") {
+            SectionLabel(stringResource(R.string.settings_storage_section))
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ElevatedSlate.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Cached Browser Data",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                        )
+                        Text(
+                            text = if (cacheSizeBytes < 1024L * 1024L) {
+                                if (cacheSizeBytes <= 0L) "Clean" else FoxDownloadManager.formatBytes(cacheSizeBytes)
+                            } else {
+                                FoxDownloadManager.formatBytes(cacheSizeBytes)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (cacheSizeBytes < 20L * 1024L * 1024L) EmeraldSafe else SolarAmber,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_storage_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+
+                    if (isClearingStorage) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = EmberOrange,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_clearing_storage),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmberOrange,
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TvActionPill(
+                                label = stringResource(R.string.settings_clear_cache_btn),
+                                icon = Icons.Rounded.CleaningServices,
+                                focusColor = EmberOrange,
+                                onClick = onClearCacheOnly,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_clear_cache_btn"),
+                            )
+                            TvActionPill(
+                                label = stringResource(R.string.settings_clear_cookies_btn),
+                                icon = Icons.Rounded.Cookie,
+                                focusColor = SolarAmber,
+                                onClick = onClearCookiesOnly,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_clear_cookies_btn"),
+                            )
+                        }
+                        TvActionPill(
+                            label = stringResource(R.string.settings_clear_all_btn),
+                            icon = Icons.Rounded.DeleteSweep,
+                            focusColor = CrimsonAlert,
+                            onClick = onClearCacheAndCookies,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_clear_all_storage_btn"),
+                        )
+                    }
+                }
             }
         }
 
@@ -972,6 +1440,7 @@ private fun RemoteGuideContent() {
         "Push Cursor to Top Edge" to "Press Up at the top of any webpage to seamlessly jump focus back into the browser toolbar.",
         "Menu Button" to "Open TV Browser Settings, Tabs, Bookmarks, and History from anywhere.",
         "Search Key" to "Jump straight into the Address & Search Bar to type a URL or query.",
+        "Voice / Mic Button" to "Press the microphone button in the search bar or your TV remote voice key to search the web by voice.",
         "Channel Up / Down" to "Quick-scroll the current webpage up or down by half a screen.",
         "Back Button" to "Close menus, exit fullscreen video, navigate browser history back, or return to Speed Dial Home.",
     )

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.viewmodel.CursorSpeed
+import com.example.viewmodel.DownloadDeleteBehavior
 import com.example.viewmodel.DownloadHandlerMode
 import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
@@ -37,8 +38,20 @@ data class BrowserSettings(
     // Download Manager Preferences
     val downloadHandlerMode: DownloadHandlerMode = DownloadHandlerMode.ASK,
     val downloadThreadCount: Int = 4,
-    // Display Orientation (Auto / Landscape / Portrait)
+    val downloadDeleteBehavior: DownloadDeleteBehavior = DownloadDeleteBehavior.ASK,
+    val downloadFolderTreeUri: String = "",
+    val downloadFolderLabel: String = "",
+    val organizeDownloadsByCategory: Boolean = true,
+    // Display & Toolbar Preferences
     val screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
+    val autoHideToolbar: Boolean = false,
+    val showToolbarNavMode: Boolean = true,
+    val showToolbarDesktopMode: Boolean = true,
+    val showToolbarBookmark: Boolean = true,
+    val showToolbarDownloads: Boolean = true,
+    val showToolbarExtensions: Boolean = true,
+    val showToolbarTabs: Boolean = true,
+    val showToolbarRemotePad: Boolean = true,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -58,7 +71,19 @@ class BrowserPreferences(private val context: Context) {
         val HOME_CARD_SIZE = stringPreferencesKey("home_card_size")
         val DOWNLOAD_HANDLER_MODE = stringPreferencesKey("download_handler_mode")
         val DOWNLOAD_THREAD_COUNT = intPreferencesKey("download_thread_count")
+        val DOWNLOAD_DELETE_BEHAVIOR = stringPreferencesKey("download_delete_behavior")
+        val DOWNLOAD_FOLDER_TREE_URI = stringPreferencesKey("download_folder_tree_uri")
+        val DOWNLOAD_FOLDER_LABEL = stringPreferencesKey("download_folder_label")
+        val ORGANIZE_DOWNLOADS_BY_CATEGORY = booleanPreferencesKey("organize_downloads_by_category")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
+        val AUTO_HIDE_TOOLBAR = booleanPreferencesKey("auto_hide_toolbar")
+        val SHOW_TOOLBAR_NAV_MODE = booleanPreferencesKey("show_toolbar_nav_mode")
+        val SHOW_TOOLBAR_DESKTOP_MODE = booleanPreferencesKey("show_toolbar_desktop_mode")
+        val SHOW_TOOLBAR_BOOKMARK = booleanPreferencesKey("show_toolbar_bookmark")
+        val SHOW_TOOLBAR_DOWNLOADS = booleanPreferencesKey("show_toolbar_downloads")
+        val SHOW_TOOLBAR_EXTENSIONS = booleanPreferencesKey("show_toolbar_extensions")
+        val SHOW_TOOLBAR_TABS = booleanPreferencesKey("show_toolbar_tabs")
+        val SHOW_TOOLBAR_REMOTE_PAD = booleanPreferencesKey("show_toolbar_remote_pad")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -92,9 +117,23 @@ class BrowserPreferences(private val context: Context) {
                 ?.let { runCatching { DownloadHandlerMode.valueOf(it) }.getOrNull() }
                 ?: DownloadHandlerMode.ASK,
             downloadThreadCount = (prefs[Keys.DOWNLOAD_THREAD_COUNT] ?: 4).coerceIn(1, 8),
+            downloadDeleteBehavior = prefs[Keys.DOWNLOAD_DELETE_BEHAVIOR]
+                ?.let { runCatching { DownloadDeleteBehavior.valueOf(it) }.getOrNull() }
+                ?: DownloadDeleteBehavior.ASK,
+            downloadFolderTreeUri = prefs[Keys.DOWNLOAD_FOLDER_TREE_URI].orEmpty(),
+            downloadFolderLabel = prefs[Keys.DOWNLOAD_FOLDER_LABEL].orEmpty(),
+            organizeDownloadsByCategory = prefs[Keys.ORGANIZE_DOWNLOADS_BY_CATEGORY] ?: true,
             screenOrientationMode = prefs[Keys.SCREEN_ORIENTATION_MODE]
                 ?.let { runCatching { ScreenOrientationMode.valueOf(it) }.getOrNull() }
                 ?: ScreenOrientationMode.AUTO,
+            autoHideToolbar = prefs[Keys.AUTO_HIDE_TOOLBAR] ?: false,
+            showToolbarNavMode = prefs[Keys.SHOW_TOOLBAR_NAV_MODE] ?: true,
+            showToolbarDesktopMode = prefs[Keys.SHOW_TOOLBAR_DESKTOP_MODE] ?: true,
+            showToolbarBookmark = prefs[Keys.SHOW_TOOLBAR_BOOKMARK] ?: true,
+            showToolbarDownloads = prefs[Keys.SHOW_TOOLBAR_DOWNLOADS] ?: true,
+            showToolbarExtensions = prefs[Keys.SHOW_TOOLBAR_EXTENSIONS] ?: true,
+            showToolbarTabs = prefs[Keys.SHOW_TOOLBAR_TABS] ?: true,
+            showToolbarRemotePad = prefs[Keys.SHOW_TOOLBAR_REMOTE_PAD] ?: true,
         )
     }
 
@@ -160,5 +199,52 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
         context.browserDataStore.edit { it[Keys.SCREEN_ORIENTATION_MODE] = mode.name }
+    }
+
+    suspend fun setDownloadDeleteBehavior(behavior: DownloadDeleteBehavior) {
+        context.browserDataStore.edit { it[Keys.DOWNLOAD_DELETE_BEHAVIOR] = behavior.name }
+    }
+
+    suspend fun setDownloadFolder(treeUri: String, displayLabel: String) {
+        context.browserDataStore.edit {
+            it[Keys.DOWNLOAD_FOLDER_TREE_URI] = treeUri
+            it[Keys.DOWNLOAD_FOLDER_LABEL] = displayLabel
+        }
+    }
+
+    suspend fun setOrganizeDownloadsByCategory(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.ORGANIZE_DOWNLOADS_BY_CATEGORY] = enabled }
+    }
+
+    suspend fun setAutoHideToolbar(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.AUTO_HIDE_TOOLBAR] = enabled }
+    }
+
+    suspend fun setShowToolbarNavMode(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_NAV_MODE] = show }
+    }
+
+    suspend fun setShowToolbarDesktopMode(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_DESKTOP_MODE] = show }
+    }
+
+    suspend fun setShowToolbarBookmark(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_BOOKMARK] = show }
+    }
+
+    suspend fun setShowToolbarDownloads(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_DOWNLOADS] = show }
+    }
+
+    suspend fun setShowToolbarExtensions(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_EXTENSIONS] = show }
+    }
+
+    suspend fun setShowToolbarTabs(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_TABS] = show }
+    }
+
+    suspend fun setShowToolbarRemotePad(show: Boolean) {
+        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_REMOTE_PAD] = show }
     }
 }

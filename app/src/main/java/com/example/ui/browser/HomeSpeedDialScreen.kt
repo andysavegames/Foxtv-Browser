@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
@@ -78,6 +79,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvFocusableSurface
+import com.example.ui.tv.TvIconButton
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
@@ -103,6 +105,7 @@ fun HomeSpeedDialScreen(
     activeDownloadsCount: Int,
     onOpenUrl: (String) -> Unit,
     onFocusSearchBar: () -> Unit,
+    onVoiceSearch: () -> Unit,
     onToggleDesktopMode: () -> Unit,
     onCycleOrientation: () -> Unit,
     onNewPrivateTab: () -> Unit,
@@ -241,47 +244,64 @@ fun HomeSpeedDialScreen(
                     }
                 }
 
-                // 2. Centered Minimal Search Bar (No search-engine chip clutter)
+                // 2. Centered Minimal Search Bar + TV Remote Voice Search Button
                 item(key = "home_minimal_search") {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        TvFocusableSurface(
-                            onClick = onFocusSearchBar,
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 680.dp)
-                                .height(56.dp)
-                                .focusRequester(heroSearchRequester)
-                                .testTag("home_hero_search_bar"),
-                            shape = RoundedCornerShape(50),
-                            containerColor = MidnightSlate.copy(alpha = 0.84f),
-                            focusedContainerColor = ElevatedSlate,
-                            focusBorderColor = accentColor,
-                            focusedScale = 1.02f,
-                            contentPadding = PaddingValues(horizontal = 22.dp),
-                        ) { isFocused ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = if (isFocused) accentColor else TextSecondary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.search_or_enter_url),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isFocused) Color.White else TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                .widthIn(max = 748.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TvFocusableSurface(
+                                onClick = onFocusSearchBar,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp)
+                                    .focusRequester(heroSearchRequester)
+                                    .testTag("home_hero_search_bar"),
+                                shape = RoundedCornerShape(50),
+                                containerColor = MidnightSlate.copy(alpha = 0.84f),
+                                focusedContainerColor = ElevatedSlate,
+                                focusBorderColor = accentColor,
+                                focusedScale = 1.02f,
+                                contentPadding = PaddingValues(horizontal = 22.dp),
+                            ) { isFocused ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = if (isFocused) accentColor else TextSecondary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.search_or_enter_url),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isFocused) Color.White else TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
+
+                            TvIconButton(
+                                icon = Icons.Rounded.Mic,
+                                contentDescription = stringResource(R.string.nav_voice_search),
+                                onClick = onVoiceSearch,
+                                active = true,
+                                focusColor = accentColor,
+                                size = 56.dp,
+                                modifier = Modifier.testTag("home_voice_search_button"),
+                            )
                         }
                     }
                 }

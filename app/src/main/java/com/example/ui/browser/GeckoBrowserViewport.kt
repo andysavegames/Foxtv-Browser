@@ -94,6 +94,7 @@ fun GeckoBrowserViewport(
     onSessionRecovered: (tabId: String) -> Unit,
     onLoadError: (tabId: String, uri: String?, message: String) -> Unit,
     onExternalDownload: (PendingDownloadRequest) -> Unit,
+    onScrollDirection: (tabId: String, scrollingDown: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val latestDesktopMode by rememberUpdatedState(desktopMode)
@@ -125,6 +126,8 @@ fun GeckoBrowserViewport(
                     onLoadError(tabId, uri, message)
                 override fun onExternalDownload(request: PendingDownloadRequest) =
                     onExternalDownload(request)
+                override fun onScrollDirection(tabId: String, scrollingDown: Boolean) =
+                    onScrollDirection(tabId, scrollingDown)
             },
         )
     }

@@ -11,6 +11,7 @@ import com.example.downloads.FoxDownloadManager
 import com.example.downloads.LiveTransferMetrics
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.GeckoExtensionManager
+import com.example.gecko.GeckoStorageCleaner
 import com.example.gecko.InstalledExtensionUi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,6 +30,7 @@ class BrowserViewModel(
     private val repository: BrowserRepository,
     private val extensionManager: GeckoExtensionManager,
     private val downloadManager: FoxDownloadManager,
+    private val storageCleaner: GeckoStorageCleaner,
 ) : ViewModel() {
 
     private val initialTab = BrowserTab()
@@ -150,6 +152,13 @@ class BrowserViewModel(
         openUrlInActiveTab(resolvedUrl)
     }
 
+    fun submitVoiceSearch(spokenQuery: String) {
+        val trimmed = spokenQuery.trim()
+        if (trimmed.isEmpty()) return
+        showStatus("Voice search: \"$trimmed\"")
+        submitAddress(trimmed)
+    }
+
     fun openUrlInActiveTab(url: String) {
         val currentState = _uiState.value
         val activeId = currentState.activeTab.id
@@ -198,6 +207,7 @@ class BrowserViewModel(
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
                 isFullscreenVideo = false,
+                isToolbarHidden = false,
                 isWebFocused = false,
             )
         }
@@ -211,6 +221,7 @@ class BrowserViewModel(
         _uiState.update { state ->
             state.copy(
                 isEditingAddress = editing,
+                isToolbarHidden = if (editing) false else state.isToolbarHidden,
                 addressInput = state.activeTab.url,
             )
         }
@@ -268,6 +279,7 @@ class BrowserViewModel(
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
                 isFullscreenVideo = false,
+                isToolbarHidden = false,
                 isWebFocused = !newTab.isHome,
             )
         }
@@ -286,6 +298,7 @@ class BrowserViewModel(
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
                 isFullscreenVideo = false,
+                isToolbarHidden = false,
             )
         }
     }
@@ -310,6 +323,7 @@ class BrowserViewModel(
                 activeTabId = nextActive.id,
                 addressInput = nextActive.url,
                 isFullscreenVideo = false,
+                isToolbarHidden = false,
             )
         }
     }
@@ -327,9 +341,16 @@ class BrowserViewModel(
                 )
             }
         }
+        if (panel == BrowserPanel.SETTINGS) {
+            refreshCacheSize()
+        }
         _uiState.update { state ->
             val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
-            state.copy(activePanel = next, isEditingAddress = false)
+            state.copy(
+                activePanel = next,
+                isEditingAddress = false,
+                isToolbarHidden = if (next != BrowserPanel.NONE) false else state.isToolbarHidden,
+            )
         }
     }
 
@@ -411,13 +432,15 @@ class BrowserViewModel(
     }
 
     private fun startBuiltInDownload(request: PendingDownloadRequest) {
-        val threads = _uiState.value.settings.downloadThreadCount
+        val settings = _uiState.value.settings
         downloadManager.enqueueDownload(
             url = request.url,
             suggestedFileName = request.fileName,
             mimeType = request.mimeType,
             contentLength = request.contentLength,
-            threadCount = threads,
+            threadCount = settings.downloadThreadCount,
+            customFolderTreeUri = settings.downloadFolderTreeUri,
+            organizeByCategory = settings.organizeDownloadsByCategory,
         )
         if (_uiState.value.activePanel != BrowserPanel.DOWNLOADS) {
             val activeCount = (_uiState.value.activeDownloadsCount + 1).coerceAtLeast(1)
@@ -474,7 +497,13 @@ class BrowserViewModel(
     }
 
     fun resumeDownload(id: String) {
-        downloadManager.resumeDownload(id, _uiState.value.settings.downloadThreadCount)
+        val settings = _uiState.value.settings
+        downloadManager.resumeDownload(
+            id = id,
+            preferredThreads = settings.downloadThreadCount,
+            customFolderTreeUri = settings.downloadFolderTreeUri,
+            organizeByCategory = settings.organizeDownloadsByCategory,
+        )
         showStatus("Resuming download…")
     }
 
@@ -498,8 +527,33 @@ class BrowserViewModel(
     }
 
     fun deleteDownload(item: DownloadUiItem) {
-        downloadManager.deleteDownload(item)
-        showStatus("Removed ${item.fileName}")
+        when (_uiState.value.settings.downloadDeleteBehavior) {
+            DownloadDeleteBehavior.ASK -> {
+                _uiState.update { it.copy(pendingDeleteDownload = item) }
+            }
+            DownloadDeleteBehavior.HISTORY_ONLY -> {
+                downloadManager.deleteDownload(item, deleteLocalFile = false)
+                showStatus("Removed from history (file kept)")
+            }
+            DownloadDeleteBehavior.PERMANENT -> {
+                downloadManager.deleteDownload(item, deleteLocalFile = true)
+                showStatus("Deleted ${abbreviateFileName(item.fileName)}")
+            }
+        }
+    }
+
+    fun confirmDeleteDownload(deleteLocalFile: Boolean) {
+        val item = _uiState.value.pendingDeleteDownload ?: return
+        _uiState.update { it.copy(pendingDeleteDownload = null) }
+        downloadManager.deleteDownload(item, deleteLocalFile = deleteLocalFile)
+        showStatus(
+            if (deleteLocalFile) "Permanently deleted ${abbreviateFileName(item.fileName)}"
+            else "Removed from history (file kept)"
+        )
+    }
+
+    fun dismissDeleteDownloadDialog() {
+        _uiState.update { it.copy(pendingDeleteDownload = null) }
     }
 
     fun clearFinishedDownloads() {
@@ -515,6 +569,53 @@ class BrowserViewModel(
 
     fun setDownloadThreadCount(threads: Int) {
         viewModelScope.launch { repository.setDownloadThreadCount(threads) }
+    }
+
+    fun setDownloadDeleteBehavior(behavior: DownloadDeleteBehavior) {
+        viewModelScope.launch {
+            repository.setDownloadDeleteBehavior(behavior)
+            showStatus("Delete mode: ${behavior.label}")
+        }
+    }
+
+    fun setDownloadDestinationFolder(treeUri: Uri) {
+        val organize = _uiState.value.settings.organizeDownloadsByCategory
+        downloadManager.configureDestinationFolder(
+            treeUri = treeUri,
+            organizeByCategory = organize,
+        ) { success, displayLabel ->
+            viewModelScope.launch {
+                if (success) {
+                    repository.setDownloadFolder(treeUri.toString(), displayLabel)
+                    showStatus("Download folder set: $displayLabel / FoxTV")
+                } else {
+                    showStatus("Could not write to selected folder. Try another location.")
+                }
+            }
+        }
+    }
+
+    fun resetDownloadDestinationFolder() {
+        viewModelScope.launch {
+            repository.setDownloadFolder("", "")
+            showStatus("Download folder reset to Downloads / FoxTV")
+        }
+    }
+
+    fun setOrganizeDownloadsByCategory(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setOrganizeDownloadsByCategory(enabled)
+            val customUri = _uiState.value.settings.downloadFolderTreeUri
+            if (enabled && customUri.isNotBlank()) {
+                runCatching { Uri.parse(customUri) }.getOrNull()?.let { uri ->
+                    downloadManager.configureDestinationFolder(uri, organizeByCategory = true) { _, _ -> }
+                }
+            }
+            showStatus(
+                if (enabled) "Auto-sorting into FoxTV / Video, Audio, Images…"
+                else "Saving directly inside FoxTV folder"
+            )
+        }
     }
 
     // Home Customization & Shortcut Management
@@ -578,10 +679,17 @@ class BrowserViewModel(
         )
     }
 
-    fun installCustomExtension(rawInput: String) {
-        extensionManager.installExtension(
-            rawInput = rawInput,
-            trackingKey = "custom_install",
+    fun installCustomExtensionFile(uri: Uri) {
+        extensionManager.installFromLocalFile(
+            uri = uri,
+            onSuccess = { msg -> showStatus(msg) },
+            onFailure = { msg -> showStatus(msg) },
+        )
+    }
+
+    fun installCustomExtensionFolder(treeUri: Uri) {
+        extensionManager.installFromLocalFolder(
+            treeUri = treeUri,
             onSuccess = { msg -> showStatus(msg) },
             onFailure = { msg -> showStatus(msg) },
         )
@@ -719,6 +827,101 @@ class BrowserViewModel(
         setScreenOrientationMode(next)
     }
 
+    fun setAutoHideToolbar(enabled: Boolean) {
+        if (!enabled) {
+            _uiState.update { it.copy(isToolbarHidden = false) }
+        }
+        viewModelScope.launch {
+            repository.setAutoHideToolbar(enabled)
+            showStatus(if (enabled) "Auto-Hide Toolbar ON" else "Auto-Hide Toolbar OFF")
+        }
+    }
+
+    fun revealToolbar() {
+        _uiState.update { it.copy(isToolbarHidden = false) }
+    }
+
+    fun onWebScrollDirection(tabId: String, scrollingDown: Boolean) {
+        val state = _uiState.value
+        if (!state.settings.autoHideToolbar) return
+        if (state.activeTabId != tabId || state.activeTab.isHome) return
+        if (state.isEditingAddress || state.activePanel != BrowserPanel.NONE) return
+        if (state.isToolbarHidden != scrollingDown) {
+            _uiState.update { it.copy(isToolbarHidden = scrollingDown) }
+        }
+    }
+
+    fun setShowToolbarNavMode(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarNavMode(show) }
+    }
+
+    fun setShowToolbarDesktopMode(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarDesktopMode(show) }
+    }
+
+    fun setShowToolbarBookmark(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarBookmark(show) }
+    }
+
+    fun setShowToolbarDownloads(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarDownloads(show) }
+    }
+
+    fun setShowToolbarExtensions(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarExtensions(show) }
+    }
+
+    fun setShowToolbarTabs(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarTabs(show) }
+    }
+
+    fun setShowToolbarRemotePad(show: Boolean) {
+        viewModelScope.launch { repository.setShowToolbarRemotePad(show) }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            val bytes = storageCleaner.measureCacheBytes()
+            _uiState.update { it.copy(cacheSizeBytes = bytes) }
+        }
+    }
+
+    fun clearBrowserCacheOnly() {
+        if (_uiState.value.isClearingStorage) return
+        _uiState.update { it.copy(isClearingStorage = true) }
+        storageCleaner.clearCacheOnly { success ->
+            viewModelScope.launch {
+                val remaining = storageCleaner.measureCacheBytes()
+                _uiState.update { it.copy(isClearingStorage = false, cacheSizeBytes = remaining) }
+                showStatus(if (success) "Browser cache cleared" else "Cache cleanup completed with warnings")
+            }
+        }
+    }
+
+    fun clearBrowserCookiesOnly() {
+        if (_uiState.value.isClearingStorage) return
+        _uiState.update { it.copy(isClearingStorage = true) }
+        storageCleaner.clearCookiesAndSiteData { success ->
+            viewModelScope.launch {
+                val remaining = storageCleaner.measureCacheBytes()
+                _uiState.update { it.copy(isClearingStorage = false, cacheSizeBytes = remaining) }
+                showStatus(if (success) "Cookies & site data cleared" else "Could not clear all cookies")
+            }
+        }
+    }
+
+    fun clearCacheAndCookies() {
+        if (_uiState.value.isClearingStorage) return
+        _uiState.update { it.copy(isClearingStorage = true) }
+        storageCleaner.clearCacheAndCookies { success ->
+            viewModelScope.launch {
+                val remaining = storageCleaner.measureCacheBytes()
+                _uiState.update { it.copy(isClearingStorage = false, cacheSizeBytes = remaining) }
+                showStatus(if (success) "Cache & cookies cleared" else "Storage cleanup completed with warnings")
+            }
+        }
+    }
+
     fun toggleRemotePad() {
         _uiState.update { it.copy(showRemotePad = !it.showRemotePad) }
     }
@@ -734,6 +937,9 @@ class BrowserViewModel(
         val currentY = state.cursorYFraction
 
         if (dySign < 0 && currentY <= 0.02f) {
+            if (state.isToolbarHidden) {
+                _uiState.update { it.copy(isToolbarHidden = false) }
+            }
             return true
         }
 
@@ -770,8 +976,16 @@ class BrowserViewModel(
     }
 
     fun scrollWeb(dy: Int) {
-        val tab = _uiState.value.activeTab
+        val state = _uiState.value
+        val tab = state.activeTab
         if (!tab.isHome) {
+            if (state.settings.autoHideToolbar) {
+                if (dy > 40 && !state.isToolbarHidden) {
+                    _uiState.update { it.copy(isToolbarHidden = true) }
+                } else if (dy < -40 && state.isToolbarHidden) {
+                    _uiState.update { it.copy(isToolbarHidden = false) }
+                }
+            }
             _webCommands.tryEmit(WebCommand.ScrollBy(tab.id, 0, dy))
         }
     }
@@ -1043,11 +1257,17 @@ class BrowserViewModel(
             repository: BrowserRepository,
             extensionManager: GeckoExtensionManager,
             downloadManager: FoxDownloadManager,
+            storageCleaner: GeckoStorageCleaner,
         ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return BrowserViewModel(repository, extensionManager, downloadManager) as T
+                    return BrowserViewModel(
+                        repository = repository,
+                        extensionManager = extensionManager,
+                        downloadManager = downloadManager,
+                        storageCleaner = storageCleaner,
+                    ) as T
                 }
             }
         }

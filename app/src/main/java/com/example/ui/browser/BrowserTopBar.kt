@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -92,16 +93,25 @@ fun BrowserTopBar(
     activeDownloadsCount: Int,
     addressInput: String,
     isEditingAddress: Boolean,
+    isVoiceListening: Boolean,
     isBookmarked: Boolean,
     desktopMode: Boolean,
     remoteNavMode: RemoteNavMode,
     trackerShieldEnabled: Boolean,
     showRemotePad: Boolean,
+    showNavModeButton: Boolean,
+    showDesktopModeButton: Boolean,
+    showBookmarkButton: Boolean,
+    showDownloadsButton: Boolean,
+    showExtensionsButton: Boolean,
+    showTabsButton: Boolean,
+    showRemotePadButton: Boolean,
     toolbarFocusRequester: FocusRequester,
     onAddressInputChange: (String) -> Unit,
     onStartEditingAddress: () -> Unit,
     onCancelEditingAddress: () -> Unit,
     onSubmitAddress: (String) -> Unit,
+    onVoiceSearch: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
@@ -193,78 +203,102 @@ fun BrowserTopBar(
                             onStartEditing = onStartEditingAddress,
                             onCancelEditing = onCancelEditingAddress,
                             onSubmit = onSubmitAddress,
+                            onVoiceSearch = onVoiceSearch,
                             onMoveDownToWeb = onMoveFocusToWeb,
                             modifier = Modifier.weight(1f),
                         )
 
-                        TvActionPill(
-                            label = if (remoteNavMode == RemoteNavMode.CURSOR) {
-                                stringResource(R.string.mode_cursor)
-                            } else {
-                                stringResource(R.string.mode_dpad)
-                            },
-                            icon = if (remoteNavMode == RemoteNavMode.CURSOR) {
-                                Icons.Rounded.Mouse
-                            } else {
-                                Icons.Rounded.SwapVert
-                            },
-                            onClick = onToggleMode,
-                            selected = !activeTab.isHome,
-                            focusColor = accentColor,
-                            modifier = Modifier.testTag("nav_mode_toggle_button"),
-                        )
-
                         TvIconButton(
-                            icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
-                            contentDescription = stringResource(
-                                if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
-                            ),
-                            onClick = onToggleDesktopMode,
-                            active = desktopMode,
-                            tint = if (desktopMode) accentColor else null,
+                            icon = Icons.Rounded.Mic,
+                            contentDescription = stringResource(R.string.nav_voice_search),
+                            onClick = onVoiceSearch,
+                            active = isVoiceListening,
                             focusColor = accentColor,
-                            modifier = Modifier.testTag("nav_desktop_mode_button"),
+                            modifier = Modifier.testTag("toolbar_voice_search_button"),
                         )
 
-                        TvIconButton(
-                            icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = stringResource(R.string.nav_bookmark),
-                            onClick = onToggleBookmark,
-                            active = isBookmarked,
-                            tint = if (isBookmarked) SolarAmber else null,
-                            focusColor = accentColor,
-                            modifier = Modifier.testTag("nav_bookmark_button"),
-                        )
+                        if (showNavModeButton) {
+                            TvActionPill(
+                                label = if (remoteNavMode == RemoteNavMode.CURSOR) {
+                                    stringResource(R.string.mode_cursor)
+                                } else {
+                                    stringResource(R.string.mode_dpad)
+                                },
+                                icon = if (remoteNavMode == RemoteNavMode.CURSOR) {
+                                    Icons.Rounded.Mouse
+                                } else {
+                                    Icons.Rounded.SwapVert
+                                },
+                                onClick = onToggleMode,
+                                selected = !activeTab.isHome,
+                                focusColor = accentColor,
+                                modifier = Modifier.testTag("nav_mode_toggle_button"),
+                            )
+                        }
 
-                        DownloadsBadgeButton(
-                            activeCount = activeDownloadsCount,
-                            focusColor = accentColor,
-                            onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
-                            modifier = Modifier.testTag("nav_downloads_button"),
-                        )
+                        if (showDesktopModeButton) {
+                            TvIconButton(
+                                icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
+                                contentDescription = stringResource(
+                                    if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
+                                ),
+                                onClick = onToggleDesktopMode,
+                                active = desktopMode,
+                                tint = if (desktopMode) accentColor else null,
+                                focusColor = accentColor,
+                                modifier = Modifier.testTag("nav_desktop_mode_button"),
+                            )
+                        }
 
-                        ExtensionsBadgeButton(
-                            activeCount = activeExtensionsCount,
-                            focusColor = accentColor,
-                            onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
-                            modifier = Modifier.testTag("nav_extensions_button"),
-                        )
+                        if (showBookmarkButton) {
+                            TvIconButton(
+                                icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = stringResource(R.string.nav_bookmark),
+                                onClick = onToggleBookmark,
+                                active = isBookmarked,
+                                tint = if (isBookmarked) SolarAmber else null,
+                                focusColor = accentColor,
+                                modifier = Modifier.testTag("nav_bookmark_button"),
+                            )
+                        }
 
-                        TabCountButton(
-                            tabCount = tabCount,
-                            focusColor = accentColor,
-                            onClick = { onOpenPanel(BrowserPanel.TABS) },
-                            modifier = Modifier.testTag("nav_tabs_button"),
-                        )
+                        if (showDownloadsButton) {
+                            DownloadsBadgeButton(
+                                activeCount = activeDownloadsCount,
+                                focusColor = accentColor,
+                                onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
+                                modifier = Modifier.testTag("nav_downloads_button"),
+                            )
+                        }
 
-                        TvIconButton(
-                            icon = Icons.Rounded.Gamepad,
-                            contentDescription = stringResource(R.string.nav_remote_pad),
-                            onClick = onToggleRemotePad,
-                            active = showRemotePad,
-                            focusColor = accentColor,
-                            modifier = Modifier.testTag("nav_remote_pad_button"),
-                        )
+                        if (showExtensionsButton) {
+                            ExtensionsBadgeButton(
+                                activeCount = activeExtensionsCount,
+                                focusColor = accentColor,
+                                onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                modifier = Modifier.testTag("nav_extensions_button"),
+                            )
+                        }
+
+                        if (showTabsButton) {
+                            TabCountButton(
+                                tabCount = tabCount,
+                                focusColor = accentColor,
+                                onClick = { onOpenPanel(BrowserPanel.TABS) },
+                                modifier = Modifier.testTag("nav_tabs_button"),
+                            )
+                        }
+
+                        if (showRemotePadButton) {
+                            TvIconButton(
+                                icon = Icons.Rounded.Gamepad,
+                                contentDescription = stringResource(R.string.nav_remote_pad),
+                                onClick = onToggleRemotePad,
+                                active = showRemotePad,
+                                focusColor = accentColor,
+                                modifier = Modifier.testTag("nav_remote_pad_button"),
+                            )
+                        }
 
                         TvIconButton(
                             icon = Icons.Rounded.Menu,
@@ -296,21 +330,34 @@ fun BrowserTopBar(
                                 onStartEditing = onStartEditingAddress,
                                 onCancelEditing = onCancelEditingAddress,
                                 onSubmit = onSubmitAddress,
+                                onVoiceSearch = onVoiceSearch,
                                 onMoveDownToWeb = onMoveFocusToWeb,
                                 modifier = Modifier.weight(1f),
                             )
-                            ExtensionsBadgeButton(
-                                activeCount = activeExtensionsCount,
+                            TvIconButton(
+                                icon = Icons.Rounded.Mic,
+                                contentDescription = stringResource(R.string.nav_voice_search),
+                                onClick = onVoiceSearch,
+                                active = isVoiceListening,
                                 focusColor = accentColor,
-                                onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
-                                modifier = Modifier.testTag("nav_extensions_button"),
+                                modifier = Modifier.testTag("toolbar_voice_search_button"),
                             )
-                            TabCountButton(
-                                tabCount = tabCount,
-                                focusColor = accentColor,
-                                onClick = { onOpenPanel(BrowserPanel.TABS) },
-                                modifier = Modifier.testTag("nav_tabs_button"),
-                            )
+                            if (showExtensionsButton) {
+                                ExtensionsBadgeButton(
+                                    activeCount = activeExtensionsCount,
+                                    focusColor = accentColor,
+                                    onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                    modifier = Modifier.testTag("nav_extensions_button"),
+                                )
+                            }
+                            if (showTabsButton) {
+                                TabCountButton(
+                                    tabCount = tabCount,
+                                    focusColor = accentColor,
+                                    onClick = { onOpenPanel(BrowserPanel.TABS) },
+                                    modifier = Modifier.testTag("nav_tabs_button"),
+                                )
+                            }
                             TvIconButton(
                                 icon = Icons.Rounded.Menu,
                                 contentDescription = stringResource(R.string.nav_menu),
@@ -323,7 +370,7 @@ fun BrowserTopBar(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             TvIconButton(
                                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -359,48 +406,58 @@ fun BrowserTopBar(
                                 focusColor = accentColor,
                                 modifier = Modifier.testTag("nav_home_button"),
                             )
-                            TvIconButton(
-                                icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
-                                contentDescription = stringResource(
-                                    if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
-                                ),
-                                onClick = onToggleDesktopMode,
-                                active = desktopMode,
-                                tint = if (desktopMode) accentColor else null,
-                                focusColor = accentColor,
-                                modifier = Modifier.testTag("nav_desktop_mode_button"),
-                            )
-                            DownloadsBadgeButton(
-                                activeCount = activeDownloadsCount,
-                                focusColor = accentColor,
-                                onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
-                                modifier = Modifier.testTag("nav_downloads_button"),
-                            )
-                            TvIconButton(
-                                icon = if (remoteNavMode == RemoteNavMode.CURSOR) Icons.Rounded.Mouse else Icons.Rounded.SwapVert,
-                                contentDescription = remoteNavMode.label,
-                                onClick = onToggleMode,
-                                active = !activeTab.isHome,
-                                focusColor = accentColor,
-                                modifier = Modifier.testTag("nav_mode_toggle_button"),
-                            )
-                            TvIconButton(
-                                icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = stringResource(R.string.nav_bookmark),
-                                onClick = onToggleBookmark,
-                                active = isBookmarked,
-                                tint = if (isBookmarked) SolarAmber else null,
-                                focusColor = accentColor,
-                                modifier = Modifier.testTag("nav_bookmark_button"),
-                            )
-                            TvIconButton(
-                                icon = Icons.Rounded.Gamepad,
-                                contentDescription = stringResource(R.string.nav_remote_pad),
-                                onClick = onToggleRemotePad,
-                                active = showRemotePad,
-                                focusColor = accentColor,
-                                modifier = Modifier.testTag("nav_remote_pad_button"),
-                            )
+                            if (showDesktopModeButton) {
+                                TvIconButton(
+                                    icon = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Smartphone,
+                                    contentDescription = stringResource(
+                                        if (desktopMode) R.string.nav_desktop_mode else R.string.nav_mobile_mode
+                                    ),
+                                    onClick = onToggleDesktopMode,
+                                    active = desktopMode,
+                                    tint = if (desktopMode) accentColor else null,
+                                    focusColor = accentColor,
+                                    modifier = Modifier.testTag("nav_desktop_mode_button"),
+                                )
+                            }
+                            if (showDownloadsButton) {
+                                DownloadsBadgeButton(
+                                    activeCount = activeDownloadsCount,
+                                    focusColor = accentColor,
+                                    onClick = { onOpenPanel(BrowserPanel.DOWNLOADS) },
+                                    modifier = Modifier.testTag("nav_downloads_button"),
+                                )
+                            }
+                            if (showNavModeButton) {
+                                TvIconButton(
+                                    icon = if (remoteNavMode == RemoteNavMode.CURSOR) Icons.Rounded.Mouse else Icons.Rounded.SwapVert,
+                                    contentDescription = remoteNavMode.label,
+                                    onClick = onToggleMode,
+                                    active = !activeTab.isHome,
+                                    focusColor = accentColor,
+                                    modifier = Modifier.testTag("nav_mode_toggle_button"),
+                                )
+                            }
+                            if (showBookmarkButton) {
+                                TvIconButton(
+                                    icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = stringResource(R.string.nav_bookmark),
+                                    onClick = onToggleBookmark,
+                                    active = isBookmarked,
+                                    tint = if (isBookmarked) SolarAmber else null,
+                                    focusColor = accentColor,
+                                    modifier = Modifier.testTag("nav_bookmark_button"),
+                                )
+                            }
+                            if (showRemotePadButton) {
+                                TvIconButton(
+                                    icon = Icons.Rounded.Gamepad,
+                                    contentDescription = stringResource(R.string.nav_remote_pad),
+                                    onClick = onToggleRemotePad,
+                                    active = showRemotePad,
+                                    focusColor = accentColor,
+                                    modifier = Modifier.testTag("nav_remote_pad_button"),
+                                )
+                            }
                         }
                     }
                 }
@@ -447,6 +504,7 @@ private fun AddressBarField(
     onStartEditing: () -> Unit,
     onCancelEditing: () -> Unit,
     onSubmit: (String) -> Unit,
+    onVoiceSearch: () -> Unit,
     onMoveDownToWeb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -547,6 +605,17 @@ private fun AddressBarField(
                         focusColor = accentColor,
                     )
                 }
+                TvIconButton(
+                    icon = Icons.Rounded.Mic,
+                    contentDescription = stringResource(R.string.nav_voice_search),
+                    onClick = {
+                        keyboardController?.hide()
+                        onVoiceSearch()
+                    },
+                    size = 36.dp,
+                    focusColor = accentColor,
+                    modifier = Modifier.testTag("address_edit_voice_button"),
+                )
             }
         }
     } else {

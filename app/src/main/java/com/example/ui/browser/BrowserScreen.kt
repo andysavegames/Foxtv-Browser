@@ -1,11 +1,18 @@
 package com.example.ui.browser
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,11 +32,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,6 +54,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +77,7 @@ import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.DownloadPopupState
 import com.example.viewmodel.RemoteNavMode
+import com.example.voice.VoiceSearchController
 import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
 
@@ -81,9 +93,87 @@ fun BrowserScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val activeTab = state.activeTab
 
+    val context = LocalContext.current
     val toolbarFocusRequester = remember { FocusRequester() }
     val webFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+
+    // TV Remote & Device Microphone Voice Search controller + permission flow
+    val voiceController = remember(context) { VoiceSearchController(context) }
+    val voiceState by voiceController.state.collectAsStateWithLifecycle()
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.release() }
+    }
+
+    val voicePromptText = stringResource(R.string.voice_search_prompt)
+    val voicePermissionDeniedText = stringResource(R.string.voice_permission_denied)
+    val voiceUnavailableText = stringResource(R.string.voice_unavailable)
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { it.isNotBlank() }
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                viewModel.submitVoiceSearch(spoken)
+            }
+        }
+    }
+
+    fun launchSystemVoiceRecognizer() {
+        voiceController.cancel()
+        if (voiceController.isSystemVoiceIntentAvailable()) {
+            runCatching {
+                systemVoiceLauncher.launch(voiceController.createSystemVoiceIntent(voicePromptText))
+            }.onFailure {
+                viewModel.showStatus(voiceUnavailableText)
+            }
+        } else {
+            viewModel.showStatus(voiceUnavailableText)
+        }
+    }
+
+    fun startVoiceRecognitionSession() {
+        viewModel.closePanel()
+        viewModel.revealToolbar()
+        if (voiceController.isDirectSpeechAvailable()) {
+            voiceController.startListening(
+                prompt = voicePromptText,
+                onFinalResult = { spokenQuery ->
+                    viewModel.submitVoiceSearch(spokenQuery)
+                },
+            )
+        } else if (voiceController.isSystemVoiceIntentAvailable()) {
+            launchSystemVoiceRecognizer()
+        } else {
+            viewModel.showStatus(voiceUnavailableText)
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startVoiceRecognitionSession()
+        } else {
+            viewModel.showStatus(voicePermissionDeniedText)
+        }
+    }
+
+    fun triggerVoiceSearch() {
+        val hasAudioPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasAudioPermission) {
+            startVoiceRecognitionSession()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     // Double-back to exit protection on Android TV
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -94,6 +184,7 @@ fun BrowserScreen(
         if (!activeTab.isHome &&
             state.activePanel == BrowserPanel.NONE &&
             !state.isEditingAddress &&
+            !voiceState.isActive &&
             state.pendingExtensionPrompt == null &&
             state.pendingDownload == null &&
             !state.showAddShortcutDialog
@@ -105,8 +196,14 @@ fun BrowserScreen(
     // Unified TV Remote Back key stack
     BackHandler {
         when {
+            voiceState.isActive -> {
+                voiceController.cancel()
+            }
             state.showAddShortcutDialog -> {
                 viewModel.dismissShortcutDialog()
+            }
+            state.pendingDeleteDownload != null -> {
+                viewModel.dismissDeleteDownloadDialog()
             }
             state.pendingDownload != null -> {
                 viewModel.dismissPendingDownload()
@@ -163,6 +260,10 @@ fun BrowserScreen(
                         viewModel.setEditingAddress(true)
                         true
                     }
+                    Key.VoiceAssist, Key.Assist -> {
+                        triggerVoiceSearch()
+                        true
+                    }
                     Key.ChannelUp, Key.PageUp -> {
                         if (!activeTab.isHome) {
                             viewModel.scrollWeb(-520)
@@ -183,8 +284,15 @@ fun BrowserScreen(
                 }
             },
     ) {
+        val hideToolbar = state.isFullscreenVideo ||
+            (state.settings.autoHideToolbar &&
+                state.isToolbarHidden &&
+                !activeTab.isHome &&
+                !state.isEditingAddress &&
+                state.activePanel == BrowserPanel.NONE)
+
         Column(modifier = Modifier.fillMaxSize()) {
-            if (!state.isFullscreenVideo) {
+            if (!hideToolbar) {
                 BrowserTopBar(
                     activeTab = activeTab,
                     tabCount = state.tabs.size,
@@ -192,16 +300,25 @@ fun BrowserScreen(
                     activeDownloadsCount = state.activeDownloadsCount,
                     addressInput = state.addressInput,
                     isEditingAddress = state.isEditingAddress,
+                    isVoiceListening = voiceState.isActive,
                     isBookmarked = state.isCurrentPageBookmarked,
                     desktopMode = state.settings.desktopMode,
                     remoteNavMode = state.settings.remoteNavMode,
                     trackerShieldEnabled = state.settings.trackerShieldEnabled,
                     showRemotePad = state.showRemotePad,
+                    showNavModeButton = state.settings.showToolbarNavMode,
+                    showDesktopModeButton = state.settings.showToolbarDesktopMode,
+                    showBookmarkButton = state.settings.showToolbarBookmark,
+                    showDownloadsButton = state.settings.showToolbarDownloads,
+                    showExtensionsButton = state.settings.showToolbarExtensions,
+                    showTabsButton = state.settings.showToolbarTabs,
+                    showRemotePadButton = state.settings.showToolbarRemotePad,
                     toolbarFocusRequester = toolbarFocusRequester,
                     onAddressInputChange = viewModel::updateAddressInput,
                     onStartEditingAddress = { viewModel.setEditingAddress(true) },
                     onCancelEditingAddress = { viewModel.setEditingAddress(false) },
                     onSubmitAddress = viewModel::submitAddress,
+                    onVoiceSearch = ::triggerVoiceSearch,
                     onBack = viewModel::goBack,
                     onForward = viewModel::goForward,
                     onReloadOrStop = viewModel::reloadOrStop,
@@ -270,7 +387,27 @@ fun BrowserScreen(
                     onSessionRecovered = viewModel::onSessionRecovered,
                     onLoadError = viewModel::onLoadError,
                     onExternalDownload = viewModel::onExternalDownloadRequested,
+                    onScrollDirection = viewModel::onWebScrollDirection,
                 )
+
+                // Slim top reveal pill whenever Auto-Hide Toolbar is active and toolbar is hidden
+                if (hideToolbar && !state.isFullscreenVideo) {
+                    TvActionPill(
+                        label = stringResource(R.string.toolbar_show_banner),
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        onClick = {
+                            viewModel.revealToolbar()
+                            runCatching { toolbarFocusRequester.requestFocus() }
+                        },
+                        containerColor = MidnightSlate.copy(alpha = 0.88f),
+                        focusColor = EmberOrange,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 6.dp)
+                            .testTag("reveal_toolbar_pill"),
+                    )
+                }
 
                 if (activeTab.isHome) {
                     HomeSpeedDialScreen(
@@ -282,6 +419,7 @@ fun BrowserScreen(
                         activeDownloadsCount = state.activeDownloadsCount,
                         onOpenUrl = viewModel::openUrlInActiveTab,
                         onFocusSearchBar = { viewModel.setEditingAddress(true) },
+                        onVoiceSearch = ::triggerVoiceSearch,
                         onToggleDesktopMode = viewModel::toggleDesktopMode,
                         onCycleOrientation = viewModel::cycleScreenOrientationMode,
                         onNewPrivateTab = { viewModel.createNewTab(isPrivate = true) },
@@ -390,6 +528,8 @@ fun BrowserScreen(
             installedExtensions = state.installedExtensions,
             installingExtensionKeys = state.installingExtensionKeys,
             extensionError = state.extensionError,
+            cacheSizeBytes = state.cacheSizeBytes,
+            isClearingStorage = state.isClearingStorage,
             showRemotePad = state.showRemotePad,
             onClose = {
                 viewModel.closePanel()
@@ -416,6 +556,10 @@ fun BrowserScreen(
             onClearFinishedDownloads = viewModel::clearFinishedDownloads,
             onSetDownloadHandlerMode = viewModel::setDownloadHandlerMode,
             onSetDownloadThreadCount = viewModel::setDownloadThreadCount,
+            onSetDownloadDeleteBehavior = viewModel::setDownloadDeleteBehavior,
+            onSelectDownloadFolder = viewModel::setDownloadDestinationFolder,
+            onResetDownloadFolder = viewModel::resetDownloadDestinationFolder,
+            onSetOrganizeDownloadsByCategory = viewModel::setOrganizeDownloadsByCategory,
             onSelectHomeWallpaper = viewModel::setHomeWallpaper,
             onToggleHomeClock = viewModel::setShowHomeClock,
             onToggleHomeQuickActions = viewModel::setShowHomeQuickActions,
@@ -425,7 +569,8 @@ fun BrowserScreen(
             onAddShortcutClick = viewModel::openAddShortcutDialog,
             onEditShortcutClick = viewModel::openEditShortcutDialog,
             onInstallFeaturedExtension = viewModel::installFeaturedExtension,
-            onInstallCustomExtension = viewModel::installCustomExtension,
+            onInstallExtensionFile = viewModel::installCustomExtensionFile,
+            onInstallExtensionFolder = viewModel::installCustomExtensionFolder,
             onToggleExtensionEnabled = viewModel::setExtensionEnabled,
             onToggleExtensionPrivate = viewModel::setExtensionAllowedInPrivate,
             onOpenExtensionOptions = viewModel::openExtensionOptions,
@@ -438,6 +583,17 @@ fun BrowserScreen(
             onSetTrackerShield = viewModel::setTrackerShield,
             onAdjustZoom = viewModel::adjustTextZoom,
             onSetScreenOrientation = viewModel::setScreenOrientationMode,
+            onSetAutoHideToolbar = viewModel::setAutoHideToolbar,
+            onSetShowToolbarNavMode = viewModel::setShowToolbarNavMode,
+            onSetShowToolbarDesktopMode = viewModel::setShowToolbarDesktopMode,
+            onSetShowToolbarBookmark = viewModel::setShowToolbarBookmark,
+            onSetShowToolbarDownloads = viewModel::setShowToolbarDownloads,
+            onSetShowToolbarExtensions = viewModel::setShowToolbarExtensions,
+            onSetShowToolbarTabs = viewModel::setShowToolbarTabs,
+            onSetShowToolbarRemotePad = viewModel::setShowToolbarRemotePad,
+            onClearCacheOnly = viewModel::clearBrowserCacheOnly,
+            onClearCookiesOnly = viewModel::clearBrowserCookiesOnly,
+            onClearCacheAndCookies = viewModel::clearCacheAndCookies,
             onToggleRemotePad = viewModel::toggleRemotePad,
         )
 
@@ -458,6 +614,16 @@ fun BrowserScreen(
             )
         }
 
+        // TV-Native Download Delete Behavior Confirmation Modal (when set to "Ask")
+        state.pendingDeleteDownload?.let { item ->
+            DownloadDeleteConfirmDialog(
+                item = item,
+                onDeleteHistoryOnly = { viewModel.confirmDeleteDownload(deleteLocalFile = false) },
+                onDeletePermanent = { viewModel.confirmDeleteDownload(deleteLocalFile = true) },
+                onCancel = viewModel::dismissDeleteDownloadDialog,
+            )
+        }
+
         // TV-Native Add / Edit Speed Dial Shortcut Modal
         if (state.showAddShortcutDialog) {
             ShortcutEditorDialog(
@@ -466,6 +632,20 @@ fun BrowserScreen(
                 onDismiss = viewModel::dismissShortcutDialog,
             )
         }
+
+        // TV-Native Voice-to-Text Listening Overlay
+        VoiceSearchOverlay(
+            voiceState = voiceState,
+            isPrivate = activeTab.isPrivate,
+            onRetry = ::triggerVoiceSearch,
+            onSubmitPartial = {
+                voiceController.submitCurrentPartial { spoken ->
+                    viewModel.submitVoiceSearch(spoken)
+                }
+            },
+            onUseSystemVoice = ::launchSystemVoiceRecognizer,
+            onCancel = { voiceController.cancel() },
+        )
 
         // Floating status pill toast
         AnimatedVisibility(

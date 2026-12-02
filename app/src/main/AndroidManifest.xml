@@ -4,21 +4,31 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Android TV compatibility: allow installation on non-touchscreen TV devices -->
+    <!-- Android TV compatibility: allow installation on non-touchscreen TV devices and remotes -->
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
     <uses-feature
         android:name="android.software.leanback"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
-    <!-- Package visibility for AB Download Manager handoff on Android 11+ -->
+    <!-- Package visibility for AB Download Manager and Android Speech Recognition on Android 11+ -->
     <queries>
         <package android:name="com.abdownloadmanager" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
     </queries>
 

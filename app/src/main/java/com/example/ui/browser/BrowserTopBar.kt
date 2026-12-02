@@ -89,7 +89,6 @@ import com.example.viewmodel.RemoteNavMode
 fun BrowserTopBar(
     activeTab: BrowserTab,
     tabCount: Int,
-    activeExtensionsCount: Int,
     activeDownloadsCount: Int,
     addressInput: String,
     isEditingAddress: Boolean,
@@ -272,10 +271,11 @@ fun BrowserTopBar(
                         }
 
                         if (showExtensionsButton) {
-                            ExtensionsBadgeButton(
-                                activeCount = activeExtensionsCount,
-                                focusColor = accentColor,
+                            TvIconButton(
+                                icon = Icons.Rounded.Extension,
+                                contentDescription = stringResource(R.string.nav_extensions),
                                 onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                focusColor = accentColor,
                                 modifier = Modifier.testTag("nav_extensions_button"),
                             )
                         }
@@ -343,10 +343,11 @@ fun BrowserTopBar(
                                 modifier = Modifier.testTag("toolbar_voice_search_button"),
                             )
                             if (showExtensionsButton) {
-                                ExtensionsBadgeButton(
-                                    activeCount = activeExtensionsCount,
-                                    focusColor = accentColor,
+                                TvIconButton(
+                                    icon = Icons.Rounded.Extension,
+                                    contentDescription = stringResource(R.string.nav_extensions),
                                     onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
+                                    focusColor = accentColor,
                                     modifier = Modifier.testTag("nav_extensions_button"),
                                 )
                             }
@@ -749,56 +750,6 @@ private fun TabCountButton(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExtensionsBadgeButton(
-    activeCount: Int,
-    focusColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    TvFocusableSurface(
-        onClick = onClick,
-        modifier = modifier.size(48.dp),
-        selected = activeCount > 0,
-        shape = CircleShape,
-        containerColor = if (activeCount > 0) EmeraldSafe.copy(alpha = 0.16f) else ElevatedSlate.copy(alpha = 0.85f),
-        focusedContainerColor = focusColor.copy(alpha = 0.25f),
-        focusBorderColor = if (activeCount > 0) EmeraldSafe else focusColor,
-        focusedScale = 1.1f,
-    ) { isFocused ->
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Rounded.Extension,
-                contentDescription = stringResource(R.string.nav_extensions),
-                tint = when {
-                    isFocused -> Color.White
-                    activeCount > 0 -> EmeraldSafe
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.size(22.dp),
-            )
-            if (activeCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = EmeraldSafe,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp)
-                        .size(16.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (activeCount > 9) "9+" else "$activeCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MidnightSlate,
-                        )
-                    }
                 }
             }
         }

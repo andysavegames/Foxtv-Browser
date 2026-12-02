@@ -101,7 +101,6 @@ fun HomeSpeedDialScreen(
     bookmarks: List<BookmarkEntity>,
     recentHistory: List<HistoryEntity>,
     settings: BrowserSettings,
-    activeExtensionsCount: Int,
     activeDownloadsCount: Int,
     onOpenUrl: (String) -> Unit,
     onFocusSearchBar: () -> Unit,
@@ -365,15 +364,10 @@ fun HomeSpeedDialScreen(
                                 }
                                 item(key = "qa_extensions") {
                                     TvActionPill(
-                                        label = if (activeExtensionsCount > 0) {
-                                            "Extensions ($activeExtensionsCount)"
-                                        } else {
-                                            stringResource(R.string.nav_extensions)
-                                        },
+                                        label = stringResource(R.string.nav_extensions),
                                         icon = Icons.Rounded.Extension,
-                                        selected = activeExtensionsCount > 0,
                                         onClick = { onOpenPanel(BrowserPanel.EXTENSIONS) },
-                                        focusColor = EmeraldSafe,
+                                        focusColor = accentColor,
                                         containerColor = MidnightSlate.copy(alpha = 0.74f),
                                         modifier = Modifier.testTag("home_extensions_chip"),
                                     )

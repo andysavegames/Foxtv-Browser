@@ -296,7 +296,6 @@ fun BrowserScreen(
                 BrowserTopBar(
                     activeTab = activeTab,
                     tabCount = state.tabs.size,
-                    activeExtensionsCount = state.activeExtensionsCount,
                     activeDownloadsCount = state.activeDownloadsCount,
                     addressInput = state.addressInput,
                     isEditingAddress = state.isEditingAddress,
@@ -415,7 +414,6 @@ fun BrowserScreen(
                         bookmarks = state.bookmarks,
                         recentHistory = state.recentHistory,
                         settings = state.settings,
-                        activeExtensionsCount = state.activeExtensionsCount,
                         activeDownloadsCount = state.activeDownloadsCount,
                         onOpenUrl = viewModel::openUrlInActiveTab,
                         onFocusSearchBar = { viewModel.setEditingAddress(true) },

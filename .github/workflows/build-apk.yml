@@ -41,7 +41,7 @@ jobs:
       - name: Prepare debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -51,17 +51,24 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA256|SHA1" || true
 
       - name: Build 32-bit Android 9 TV APK (armeabi-v7a)
         run: |
           mkdir -p dist
-          gradle :app:assembleDebug -PtargetAbi=armeabi-v7a --no-daemon --stacktrace
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "Building 32-bit APK with versionCode=${VERSION_CODE}"
+          gradle :app:assembleDebug -PtargetAbi=armeabi-v7a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
+          unzip -l dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk | grep "lib/" | head -n 10 || true
 
       - name: Build 64-bit Android TV APK (arm64-v8a)
         run: |
-          gradle :app:assembleDebug -PtargetAbi=arm64-v8a --no-daemon --stacktrace
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "Building 64-bit APK with versionCode=${VERSION_CODE}"
+          gradle :app:assembleDebug -PtargetAbi=arm64-v8a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
+          unzip -l dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk | grep "lib/" | head -n 10 || true
           ls -lh dist/
 
       - name: Upload 32-bit Android 9 TV APK (armeabi-v7a)

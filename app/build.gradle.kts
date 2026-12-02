@@ -13,13 +13,14 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   val targetAbi: String? = providers.gradleProperty("targetAbi").orNull?.takeIf { it.isNotBlank() }
+  val ciVersionCode: Int = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 5
 
   defaultConfig {
     applicationId = "com.aistudio.foxtv.rkwmpx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "2.2"
+    versionCode = ciVersionCode
+    versionName = "2.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

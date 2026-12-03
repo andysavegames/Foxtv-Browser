@@ -52,7 +52,7 @@ class BrowserViewModel(
 
     init {
         viewModelScope.launch {
-            repository.seedDefaultBookmarksIfEmpty()
+            repository.removeSeededDefaultBookmarksIfNeeded()
         }
         viewModelScope.launch {
             repository.bookmarks.collect { items ->

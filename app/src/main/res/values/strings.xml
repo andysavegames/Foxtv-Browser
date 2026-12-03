@@ -133,4 +133,7 @@
     <string name="settings_download_categories_title">Organize by Category</string>
     <string name="settings_download_categories_subtitle">Auto-sort files into Video, Audio, Images, Documents, Archives &amp; Apps folders inside FoxTV</string>
     <string name="settings_download_categories_preview">Folders: FoxTV / Video • Audio • Images • Documents • Archives • Apps</string>
+    <string name="settings_download_folder_tip">Note: Android blocks choosing the root Storage or top-level Downloads folder. Open any subfolder inside it, tap New Folder, or keep Default to save directly in Downloads / FoxTV.</string>
+    <string name="downloads_paste_link">Paste link from clipboard</string>
+    <string name="downloads_clear_link">Clear link</string>
 </resources>

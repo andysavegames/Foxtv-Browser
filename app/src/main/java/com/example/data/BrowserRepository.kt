@@ -11,6 +11,7 @@ import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.ScreenOrientationMode
 import com.example.viewmodel.SearchEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class BrowserRepository(
     private val bookmarkDao: BookmarkDao,
@@ -23,77 +24,16 @@ class BrowserRepository(
     val downloads: Flow<List<DownloadEntity>> = downloadDao.observeAll()
     val settings: Flow<BrowserSettings> = preferences.settingsFlow
 
-    suspend fun seedDefaultBookmarksIfEmpty() {
-        if (bookmarkDao.count() == 0) {
-            val now = System.currentTimeMillis()
-            bookmarkDao.insertAll(
-                listOf(
-                    BookmarkEntity(
-                        title = "YouTube",
-                        url = "https://www.youtube.com",
-                        monogram = "YT",
-                        accentColorArgb = 0xFFFF3B5C,
-                        category = "Video",
-                        createdAt = now,
-                    ),
-                    BookmarkEntity(
-                        title = "Wikipedia",
-                        url = "https://www.wikipedia.org",
-                        monogram = "W",
-                        accentColorArgb = 0xFF5C9BFF,
-                        category = "Reference",
-                        createdAt = now + 1,
-                    ),
-                    BookmarkEntity(
-                        title = "Mozilla",
-                        url = "https://www.mozilla.org",
-                        monogram = "MZ",
-                        accentColorArgb = 0xFFFF6A2B,
-                        category = "Web",
-                        createdAt = now + 2,
-                    ),
-                    BookmarkEntity(
-                        title = "GitHub",
-                        url = "https://github.com/mozilla-firefox/firefox",
-                        monogram = "GH",
-                        accentColorArgb = 0xFF8A6BFF,
-                        category = "Code",
-                        createdAt = now + 3,
-                    ),
-                    BookmarkEntity(
-                        title = "DuckDuckGo",
-                        url = "https://duckduckgo.com",
-                        monogram = "DD",
-                        accentColorArgb = 0xFFFF9F1C,
-                        category = "Search",
-                        createdAt = now + 4,
-                    ),
-                    BookmarkEntity(
-                        title = "BBC News",
-                        url = "https://www.bbc.com/news",
-                        monogram = "BC",
-                        accentColorArgb = 0xFFE63946,
-                        category = "News",
-                        createdAt = now + 5,
-                    ),
-                    BookmarkEntity(
-                        title = "Reddit",
-                        url = "https://www.reddit.com",
-                        monogram = "RD",
-                        accentColorArgb = 0xFFFF5722,
-                        category = "Community",
-                        createdAt = now + 6,
-                    ),
-                    BookmarkEntity(
-                        title = "Archive",
-                        url = "https://archive.org",
-                        monogram = "IA",
-                        accentColorArgb = 0xFF2CEAA3,
-                        category = "Media",
-                        createdAt = now + 7,
-                    ),
-                )
-            )
+    /**
+     * Speed Dial starts clean with no pre-populated bookmarks. On existing installs,
+     * removes previously auto-seeded default bookmarks once while preserving any
+     * user-pinned bookmarks/shortcuts.
+     */
+    suspend fun removeSeededDefaultBookmarksIfNeeded() {
+        val currentSettings = settings.first()
+        if (!currentSettings.defaultBookmarksCleared) {
+            bookmarkDao.deleteSeededDefaults()
+            preferences.setDefaultBookmarksCleared(true)
         }
     }
 

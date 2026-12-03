@@ -593,6 +593,7 @@ fun BrowserScreen(
             onClearCookiesOnly = viewModel::clearBrowserCookiesOnly,
             onClearCacheAndCookies = viewModel::clearCacheAndCookies,
             onToggleRemotePad = viewModel::toggleRemotePad,
+            onShowStatus = viewModel::showStatus,
         )
 
         // TV-Native Extension Permission Approval Modal

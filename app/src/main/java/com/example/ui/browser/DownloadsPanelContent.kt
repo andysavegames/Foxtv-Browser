@@ -1,5 +1,7 @@
 package com.example.ui.browser
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -49,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -93,7 +98,9 @@ fun DownloadsPanelContent(
     onSendToAbdm: (DownloadUiItem) -> Unit,
     onDelete: (DownloadUiItem) -> Unit,
     onClearCompleted: () -> Unit,
+    onShowStatus: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var urlInput by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(DownloadFilter.ALL) }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -136,7 +143,7 @@ fun DownloadsPanelContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(ObsidianMidnight.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Link,
@@ -182,6 +189,39 @@ fun DownloadsPanelContent(
                                     inner()
                                 }
                             },
+                        )
+                        if (urlInput.isNotEmpty()) {
+                            TvIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.downloads_clear_link),
+                                onClick = { urlInput = "" },
+                                size = 38.dp,
+                                focusColor = TextSecondary,
+                                modifier = Modifier.testTag("download_clear_url_button"),
+                            )
+                        }
+                        TvIconButton(
+                            icon = Icons.Rounded.ContentPaste,
+                            contentDescription = stringResource(R.string.downloads_paste_link),
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clipText = clipboard?.primaryClip
+                                    ?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)
+                                    ?.coerceToText(context)
+                                    ?.toString()
+                                    ?.trim()
+                                    .orEmpty()
+                                if (clipText.isNotEmpty()) {
+                                    urlInput = clipText
+                                    onShowStatus("Link pasted from clipboard")
+                                } else {
+                                    onShowStatus("Clipboard is empty")
+                                }
+                            },
+                            size = 38.dp,
+                            focusColor = EmberOrange,
+                            modifier = Modifier.testTag("download_paste_url_button"),
                         )
                     }
                     Row(

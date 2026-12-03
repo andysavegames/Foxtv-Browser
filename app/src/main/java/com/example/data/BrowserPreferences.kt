@@ -28,6 +28,7 @@ data class BrowserSettings(
     val cursorSpeed: CursorSpeed = CursorSpeed.NORMAL,
     val textZoomPercent: Int = 105,
     val ublockAutoInstallCompleted: Boolean = false,
+    val defaultBookmarksCleared: Boolean = false,
     // Home Screen Customization
     val homeWallpaper: HomeWallpaper = HomeWallpaper.SLATE_WAVES,
     val showHomeClock: Boolean = true,
@@ -63,6 +64,7 @@ class BrowserPreferences(private val context: Context) {
         val CURSOR_SPEED = stringPreferencesKey("cursor_speed")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
         val UBLOCK_AUTO_INSTALLED = booleanPreferencesKey("ublock_auto_installed")
+        val DEFAULT_BOOKMARKS_CLEARED = booleanPreferencesKey("default_bookmarks_cleared")
         val HOME_WALLPAPER = stringPreferencesKey("home_wallpaper")
         val SHOW_HOME_CLOCK = booleanPreferencesKey("show_home_clock")
         val SHOW_HOME_QUICK_ACTIONS = booleanPreferencesKey("show_home_quick_actions")
@@ -101,6 +103,7 @@ class BrowserPreferences(private val context: Context) {
                 ?: CursorSpeed.NORMAL,
             textZoomPercent = (prefs[Keys.TEXT_ZOOM] ?: 105).coerceIn(75, 160),
             ublockAutoInstallCompleted = prefs[Keys.UBLOCK_AUTO_INSTALLED] ?: false,
+            defaultBookmarksCleared = prefs[Keys.DEFAULT_BOOKMARKS_CLEARED] ?: false,
             homeWallpaper = prefs[Keys.HOME_WALLPAPER]
                 ?.let { runCatching { HomeWallpaper.valueOf(it) }.getOrNull() }
                 ?: HomeWallpaper.SLATE_WAVES,
@@ -163,6 +166,10 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setUblockAutoInstallCompleted(completed: Boolean) {
         context.browserDataStore.edit { it[Keys.UBLOCK_AUTO_INSTALLED] = completed }
+    }
+
+    suspend fun setDefaultBookmarksCleared(cleared: Boolean) {
+        context.browserDataStore.edit { it[Keys.DEFAULT_BOOKMARKS_CLEARED] = cleared }
     }
 
     suspend fun setHomeWallpaper(wallpaper: HomeWallpaper) {

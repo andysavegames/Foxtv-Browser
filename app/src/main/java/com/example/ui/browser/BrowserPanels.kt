@@ -1,6 +1,7 @@
 package com.example.ui.browser
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -190,6 +191,7 @@ fun BrowserDrawerOverlay(
     onClearCookiesOnly: () -> Unit,
     onClearCacheAndCookies: () -> Unit,
     onToggleRemotePad: () -> Unit,
+    onShowStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visible = panel != BrowserPanel.NONE
@@ -352,6 +354,7 @@ fun BrowserDrawerOverlay(
                                 onSendToAbdm = onSendDownloadToAbdm,
                                 onDelete = onDeleteDownload,
                                 onClearCompleted = onClearFinishedDownloads,
+                                onShowStatus = onShowStatus,
                             )
                             BrowserPanel.CUSTOMIZE_HOME -> CustomizeHomePanelContent(
                                 settings = settings,
@@ -1026,7 +1029,15 @@ private fun SettingsPanelContent(
                             icon = Icons.Rounded.FolderOpen,
                             selected = true,
                             focusColor = EmberOrange,
-                            onClick = { downloadFolderPickerLauncher.launch(null) },
+                            onClick = {
+                                val initialDownloadsUri = runCatching {
+                                    DocumentsContract.buildDocumentUri(
+                                        "com.android.externalstorage.documents",
+                                        "primary:Download",
+                                    )
+                                }.getOrNull()
+                                downloadFolderPickerLauncher.launch(initialDownloadsUri)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_download_choose_folder_btn"),
@@ -1041,6 +1052,12 @@ private fun SettingsPanelContent(
                             )
                         }
                     }
+
+                    Text(
+                        text = stringResource(R.string.settings_download_folder_tip),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
 
                     SettingsToggleRow(
                         icon = Icons.Rounded.FolderOpen,

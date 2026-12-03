@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.remote.RemoteKeyBinding
+import com.example.remote.RemoteKeyRegistry
 import com.example.viewmodel.CursorSpeed
 import com.example.viewmodel.DownloadDeleteBehavior
 import com.example.viewmodel.DownloadHandlerMode
@@ -53,6 +55,8 @@ data class BrowserSettings(
     val showToolbarExtensions: Boolean = true,
     val showToolbarTabs: Boolean = true,
     val showToolbarRemotePad: Boolean = true,
+    // Custom TV Remote Button Remappings (keyCode -> Press / Press & Hold)
+    val remoteKeyBindings: Map<Int, RemoteKeyBinding> = emptyMap(),
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -86,6 +90,7 @@ class BrowserPreferences(private val context: Context) {
         val SHOW_TOOLBAR_EXTENSIONS = booleanPreferencesKey("show_toolbar_extensions")
         val SHOW_TOOLBAR_TABS = booleanPreferencesKey("show_toolbar_tabs")
         val SHOW_TOOLBAR_REMOTE_PAD = booleanPreferencesKey("show_toolbar_remote_pad")
+        val REMOTE_KEY_BINDINGS = stringPreferencesKey("remote_key_bindings")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -137,6 +142,7 @@ class BrowserPreferences(private val context: Context) {
             showToolbarExtensions = prefs[Keys.SHOW_TOOLBAR_EXTENSIONS] ?: true,
             showToolbarTabs = prefs[Keys.SHOW_TOOLBAR_TABS] ?: true,
             showToolbarRemotePad = prefs[Keys.SHOW_TOOLBAR_REMOTE_PAD] ?: true,
+            remoteKeyBindings = RemoteKeyRegistry.decodeBindings(prefs[Keys.REMOTE_KEY_BINDINGS].orEmpty()),
         )
     }
 
@@ -253,5 +259,11 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setShowToolbarRemotePad(show: Boolean) {
         context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_REMOTE_PAD] = show }
+    }
+
+    suspend fun setRemoteKeyBindings(bindings: Map<Int, RemoteKeyBinding>) {
+        context.browserDataStore.edit {
+            it[Keys.REMOTE_KEY_BINDINGS] = RemoteKeyRegistry.encodeBindings(bindings)
+        }
     }
 }

@@ -73,7 +73,10 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.OnScreenRemotePad
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvIconButton
+import com.example.remote.RemoteAction
+import com.example.remote.RemotePressType
 import com.example.viewmodel.BrowserPanel
+import com.example.viewmodel.BrowserUiEvent
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.DownloadPopupState
 import com.example.viewmodel.RemoteNavMode
@@ -88,6 +91,7 @@ fun BrowserScreen(
     memoryTrimEvents: StateFlow<Int>,
     viewModel: BrowserViewModel,
     onExitApp: () -> Unit,
+    onVoiceListeningChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -101,6 +105,9 @@ fun BrowserScreen(
     // TV Remote & Device Microphone Voice Search controller + permission flow
     val voiceController = remember(context) { VoiceSearchController(context) }
     val voiceState by voiceController.state.collectAsStateWithLifecycle()
+    LaunchedEffect(voiceState.isActive) {
+        onVoiceListeningChanged(voiceState.isActive)
+    }
     DisposableEffect(voiceController) {
         onDispose { voiceController.release() }
     }
@@ -175,6 +182,15 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(viewModel.uiEvents) {
+        viewModel.uiEvents.collect { event ->
+            when (event) {
+                BrowserUiEvent.TriggerVoiceSearch -> triggerVoiceSearch()
+                BrowserUiEvent.FocusAddressBar -> runCatching { toolbarFocusRequester.requestFocus() }
+            }
+        }
+    }
+
     // Double-back to exit protection on Android TV
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val pressBackAgainText = stringResource(R.string.press_back_again_exit)
@@ -185,6 +201,8 @@ fun BrowserScreen(
             state.activePanel == BrowserPanel.NONE &&
             !state.isEditingAddress &&
             !voiceState.isActive &&
+            !state.isCapturingRemoteKey &&
+            state.editingRemoteKeySlot == null &&
             state.pendingExtensionPrompt == null &&
             state.pendingDownload == null &&
             !state.showAddShortcutDialog
@@ -196,6 +214,12 @@ fun BrowserScreen(
     // Unified TV Remote Back key stack
     BackHandler {
         when {
+            state.isCapturingRemoteKey -> {
+                viewModel.cancelCapturingRemoteKey()
+            }
+            state.editingRemoteKeySlot != null -> {
+                viewModel.dismissRemoteActionPicker()
+            }
             voiceState.isActive -> {
                 voiceController.cancel()
             }
@@ -213,6 +237,9 @@ fun BrowserScreen(
             }
             state.isFullscreenVideo -> {
                 viewModel.exitFullscreenVideo()
+            }
+            state.activePanel == BrowserPanel.REMOTE_KEYMAP -> {
+                viewModel.openPanel(BrowserPanel.SETTINGS)
             }
             state.activePanel != BrowserPanel.NONE -> {
                 viewModel.closePanel()
@@ -529,6 +556,7 @@ fun BrowserScreen(
             cacheSizeBytes = state.cacheSizeBytes,
             isClearingStorage = state.isClearingStorage,
             showRemotePad = state.showRemotePad,
+            customCapturedKeyCodes = state.customCapturedKeyCodes,
             onClose = {
                 viewModel.closePanel()
                 runCatching {
@@ -593,6 +621,9 @@ fun BrowserScreen(
             onClearCookiesOnly = viewModel::clearBrowserCookiesOnly,
             onClearCacheAndCookies = viewModel::clearCacheAndCookies,
             onToggleRemotePad = viewModel::toggleRemotePad,
+            onStartCaptureRemoteKey = viewModel::startCapturingRemoteKey,
+            onEditRemoteKeySlot = viewModel::openRemoteActionPicker,
+            onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
             onShowStatus = viewModel::showStatus,
         )
 
@@ -629,6 +660,30 @@ fun BrowserScreen(
                 existing = state.editingShortcut,
                 onSave = viewModel::saveShortcut,
                 onDismiss = viewModel::dismissShortcutDialog,
+            )
+        }
+
+        // TV-Native Remote Button Action Picker Modal
+        state.editingRemoteKeySlot?.let { target ->
+            val currentBinding = state.settings.remoteKeyBindings[target.keyCode]
+            val currentAction = when (target.pressType) {
+                RemotePressType.SHORT_PRESS -> currentBinding?.shortPress ?: RemoteAction.DEFAULT
+                RemotePressType.LONG_PRESS -> currentBinding?.longPress ?: RemoteAction.DEFAULT
+            }
+            RemoteActionPickerDialog(
+                target = target,
+                currentAction = currentAction,
+                onSelectAction = { action ->
+                    viewModel.updateRemoteKeyBinding(target.keyCode, target.pressType, action)
+                },
+                onDismiss = viewModel::dismissRemoteActionPicker,
+            )
+        }
+
+        // TV-Native Press-Any-Key Remote Capture Modal
+        if (state.isCapturingRemoteKey) {
+            RemoteKeyCaptureDialog(
+                onCancel = viewModel::cancelCapturingRemoteKey,
             )
         }
 

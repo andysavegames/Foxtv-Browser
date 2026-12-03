@@ -5,6 +5,7 @@ import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.gecko.ExtensionInstallPrompt
 import com.example.gecko.InstalledExtensionUi
+import com.example.remote.RemotePressType
 import java.util.UUID
 
 enum class SearchEngine(val label: String, val searchUrlTemplate: String) {
@@ -120,6 +121,17 @@ enum class BrowserPanel {
     HISTORY,
     SETTINGS,
     REMOTE_GUIDE,
+    REMOTE_KEYMAP,
+}
+
+data class RemoteKeyEditTarget(
+    val keyCode: Int,
+    val pressType: RemotePressType,
+)
+
+sealed interface BrowserUiEvent {
+    data object TriggerVoiceSearch : BrowserUiEvent
+    data object FocusAddressBar : BrowserUiEvent
 }
 
 data class BrowserTab(
@@ -165,6 +177,9 @@ data class BrowserUiState(
     val downloadPopup: DownloadPopupState? = null,
     val cacheSizeBytes: Long = 0L,
     val isClearingStorage: Boolean = false,
+    val isCapturingRemoteKey: Boolean = false,
+    val editingRemoteKeySlot: RemoteKeyEditTarget? = null,
+    val customCapturedKeyCodes: List<Int> = emptyList(),
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
@@ -199,4 +214,5 @@ sealed interface WebCommand {
     data class FocusPrevLink(override val tabId: String) : WebCommand
     data class ClickFocusedLink(override val tabId: String) : WebCommand
     data class ExitFullscreen(override val tabId: String) : WebCommand
+    data class ScrollToTop(override val tabId: String) : WebCommand
 }

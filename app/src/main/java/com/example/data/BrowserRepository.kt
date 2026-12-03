@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.remote.RemoteKeyBinding
 import com.example.viewmodel.CursorSpeed
 import com.example.viewmodel.DownloadDeleteBehavior
 import com.example.viewmodel.DownloadHandlerMode
@@ -150,6 +151,8 @@ class BrowserRepository(
     suspend fun setShowToolbarExtensions(show: Boolean) = preferences.setShowToolbarExtensions(show)
     suspend fun setShowToolbarTabs(show: Boolean) = preferences.setShowToolbarTabs(show)
     suspend fun setShowToolbarRemotePad(show: Boolean) = preferences.setShowToolbarRemotePad(show)
+    suspend fun setRemoteKeyBindings(bindings: Map<Int, RemoteKeyBinding>) =
+        preferences.setRemoteKeyBindings(bindings)
 
     private fun normalizeShortcutUrl(raw: String): String? {
         val trimmed = raw.trim()

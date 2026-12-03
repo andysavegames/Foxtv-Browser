@@ -237,6 +237,13 @@ fun GeckoBrowserViewport(
                 is WebCommand.ClickFocusedLink -> {
                     geckoViewRef?.let { gv -> dispatchKeyTap(gv, KeyEvent.KEYCODE_ENTER, shift = false) }
                 }
+                is WebCommand.ScrollToTop -> {
+                    session.panZoomController.scrollBy(
+                        ScreenLength.fromPixels(0.0),
+                        ScreenLength.fromPixels(-120_000.0),
+                        PanZoomController.SCROLL_BEHAVIOR_SMOOTH,
+                    )
+                }
             }
         }
     }

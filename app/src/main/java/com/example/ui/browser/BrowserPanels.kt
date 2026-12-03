@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
@@ -89,6 +90,7 @@ import com.example.downloads.FoxDownloadManager
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.InstalledExtensionUi
 import com.example.gecko.TvMemoryProfile
+import com.example.remote.RemotePressType
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonAlert
@@ -133,6 +135,7 @@ fun BrowserDrawerOverlay(
     cacheSizeBytes: Long,
     isClearingStorage: Boolean,
     showRemotePad: Boolean,
+    customCapturedKeyCodes: List<Int>,
     onClose: () -> Unit,
     onSwitchPanel: (BrowserPanel) -> Unit,
     onSelectTab: (String) -> Unit,
@@ -191,6 +194,9 @@ fun BrowserDrawerOverlay(
     onClearCookiesOnly: () -> Unit,
     onClearCacheAndCookies: () -> Unit,
     onToggleRemotePad: () -> Unit,
+    onStartCaptureRemoteKey: () -> Unit,
+    onEditRemoteKeySlot: (Int, RemotePressType) -> Unit,
+    onResetRemoteKeyBindings: () -> Unit,
     onShowStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -264,6 +270,7 @@ fun BrowserDrawerOverlay(
                                     BrowserPanel.HISTORY -> stringResource(R.string.panel_history)
                                     BrowserPanel.SETTINGS -> stringResource(R.string.panel_settings)
                                     BrowserPanel.REMOTE_GUIDE -> stringResource(R.string.panel_remote_guide)
+                                    BrowserPanel.REMOTE_KEYMAP -> stringResource(R.string.panel_remote_keymap)
                                     BrowserPanel.NONE -> ""
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
@@ -436,8 +443,18 @@ fun BrowserDrawerOverlay(
                                 onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
                                 onOpenDownloads = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
                                 onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
+                                onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
                             )
-                            BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent()
+                            BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent(
+                                onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
+                            )
+                            BrowserPanel.REMOTE_KEYMAP -> RemoteKeyRemapperPanelContent(
+                                bindings = settings.remoteKeyBindings,
+                                customCapturedKeyCodes = customCapturedKeyCodes,
+                                onStartCapture = onStartCaptureRemoteKey,
+                                onEditKeySlot = onEditRemoteKeySlot,
+                                onResetAll = onResetRemoteKeyBindings,
+                            )
                             BrowserPanel.NONE -> Unit
                         }
                     }
@@ -775,6 +792,7 @@ private fun SettingsPanelContent(
     onOpenCustomizeHome: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
+    onOpenRemoteKeymap: () -> Unit,
 ) {
     val downloadFolderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -1262,6 +1280,67 @@ private fun SettingsPanelContent(
             }
         }
 
+        item(key = "settings_remote_keymap_entry") {
+            val customCount = settings.remoteKeyBindings.values.count { it.isCustomized }
+            SectionLabel(stringResource(R.string.panel_remote_keymap))
+            Spacer(modifier = Modifier.height(6.dp))
+            TvFocusableSurface(
+                onClick = onOpenRemoteKeymap,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = ElevatedSlate.copy(alpha = 0.86f),
+                focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
+                focusBorderColor = EmberOrange,
+                focusedScale = 1.02f,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_open_remote_keymap_btn"),
+            ) { isFocused ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SettingsRemote,
+                        contentDescription = null,
+                        tint = if (isFocused) Color.White else EmberOrange,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_remap_remote_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_remap_remote_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextMuted,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (customCount > 0) EmeraldSafe.copy(alpha = 0.18f) else MidnightSlate,
+                        border = BorderStroke(
+                            1.dp,
+                            if (customCount > 0) EmeraldSafe.copy(alpha = 0.6f) else BorderSubtle,
+                        ),
+                    ) {
+                        Text(
+                            text = if (customCount > 0) "$customCount custom" else "Configure",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (customCount > 0) EmeraldSafe else TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             SectionLabel("TV Remote Navigation Mode")
             Spacer(modifier = Modifier.height(8.dp))
@@ -1450,7 +1529,9 @@ private fun SettingsToggleRow(
 }
 
 @Composable
-private fun RemoteGuideContent() {
+private fun RemoteGuideContent(
+    onOpenRemoteKeymap: () -> Unit,
+) {
     val shortcuts = listOf(
         "D-Pad Arrows" to "Move focus across toolbar & Speed Dial, glide the Virtual Cursor on web pages, or scroll in D-Pad mode.",
         "Center / OK / Enter" to "Activate focused buttons, open bookmarks, or click links & video players under the Virtual Cursor.",
@@ -1465,6 +1546,18 @@ private fun RemoteGuideContent() {
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "remote_guide_open_remapper") {
+            TvActionPill(
+                label = stringResource(R.string.settings_remap_remote_title),
+                icon = Icons.Rounded.SettingsRemote,
+                selected = true,
+                focusColor = EmberOrange,
+                onClick = onOpenRemoteKeymap,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("remote_guide_remap_btn"),
+            )
+        }
         items(shortcuts) { (keyLabel, description) ->
             Surface(
                 shape = RoundedCornerShape(14.dp),

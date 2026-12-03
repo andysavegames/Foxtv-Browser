@@ -4,6 +4,8 @@ import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -20,6 +22,7 @@ import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoRuntimeHolder
 import com.example.gecko.GeckoStorageCleaner
 import com.example.gecko.TvMemoryProfile
+import com.example.remote.RemoteKeyEventInterceptor
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
 import com.example.viewmodel.BrowserViewModel
@@ -42,6 +45,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val _memoryTrimEvents = MutableStateFlow(0)
+    private var isVoiceListening = false
+    private lateinit var remoteKeyInterceptor: RemoteKeyEventInterceptor
 
     private val browserViewModel: BrowserViewModel by viewModels {
         val db = BrowserDatabase.getInstance(applicationContext)
@@ -76,6 +81,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        remoteKeyInterceptor = RemoteKeyEventInterceptor(
+            scope = lifecycleScope,
+            getState = { browserViewModel.uiState.value },
+            isVoiceListening = { isVoiceListening },
+            isEditableFocusActive = { currentFocus is EditText },
+            onKeyCaptured = browserViewModel::onRemoteKeyCaptured,
+            onCancelKeyCapture = browserViewModel::cancelCapturingRemoteKey,
+            onExecuteAction = browserViewModel::executeRemoteAction,
+        )
+
         setContent {
             FoxTvTheme {
                 BrowserScreen(
@@ -84,9 +99,31 @@ class MainActivity : ComponentActivity() {
                     memoryTrimEvents = _memoryTrimEvents.asStateFlow(),
                     viewModel = browserViewModel,
                     onExitApp = { finish() },
+                    onVoiceListeningChanged = { isVoiceListening = it },
                 )
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::remoteKeyInterceptor.isInitialized && remoteKeyInterceptor.onDispatchKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::remoteKeyInterceptor.isInitialized) {
+            remoteKeyInterceptor.clearPending()
+        }
+    }
+
+    override fun onDestroy() {
+        if (::remoteKeyInterceptor.isInitialized) {
+            remoteKeyInterceptor.clearPending()
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

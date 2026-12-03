@@ -136,4 +136,14 @@
     <string name="settings_download_folder_tip">Note: Android blocks choosing the root Storage or top-level Downloads folder. Open any subfolder inside it, tap New Folder, or keep Default to save directly in Downloads / FoxTV.</string>
     <string name="downloads_paste_link">Paste link from clipboard</string>
     <string name="downloads_clear_link">Clear link</string>
+    <string name="panel_remote_keymap">Remap Remote Buttons</string>
+    <string name="settings_remap_remote_title">Remap Remote Buttons</string>
+    <string name="settings_remap_remote_subtitle">Assign Press &amp; Hold actions to Back, Menu, 0–9, Media, Color &amp; custom keys</string>
+    <string name="remote_capture_button">Capture Remote Key</string>
+    <string name="remote_reset_defaults">Reset Defaults</string>
+    <string name="remote_capture_title">Press Any Remote Button</string>
+    <string name="remote_capture_subtitle">Press any key on your TV remote to remap it. Press Back to cancel. D-Pad, OK &amp; Volume stay protected.</string>
+    <string name="remote_press_slot">Press</string>
+    <string name="remote_hold_slot">Hold</string>
+    <string name="remote_back_safety_note">Back always closes menus &amp; dialogs; custom Back shortcuts activate while browsing webpages.</string>
 </resources>

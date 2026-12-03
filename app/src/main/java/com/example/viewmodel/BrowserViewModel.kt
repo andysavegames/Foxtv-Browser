@@ -13,6 +13,10 @@ import com.example.gecko.FeaturedExtension
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoStorageCleaner
 import com.example.gecko.InstalledExtensionUi
+import com.example.remote.RemoteAction
+import com.example.remote.RemoteKeyBinding
+import com.example.remote.RemoteKeyRegistry
+import com.example.remote.RemotePressType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,6 +49,9 @@ class BrowserViewModel(
 
     private val _webCommands = MutableSharedFlow<WebCommand>(extraBufferCapacity = 32)
     val webCommands: SharedFlow<WebCommand> = _webCommands.asSharedFlow()
+
+    private val _uiEvents = MutableSharedFlow<BrowserUiEvent>(extraBufferCapacity = 16)
+    val uiEvents: SharedFlow<BrowserUiEvent> = _uiEvents.asSharedFlow()
 
     private var statusJob: Job? = null
     private var downloadPopupJob: Job? = null
@@ -924,6 +931,193 @@ class BrowserViewModel(
 
     fun toggleRemotePad() {
         _uiState.update { it.copy(showRemotePad = !it.showRemotePad) }
+    }
+
+    // TV Remote Button Remapper (Press & Press-and-Hold)
+    fun startCapturingRemoteKey() {
+        _uiState.update { it.copy(isCapturingRemoteKey = true, editingRemoteKeySlot = null) }
+    }
+
+    fun cancelCapturingRemoteKey() {
+        _uiState.update { it.copy(isCapturingRemoteKey = false) }
+    }
+
+    fun onRemoteKeyCaptured(keyCode: Int) {
+        val label = RemoteKeyRegistry.labelForKeyCode(keyCode)
+        val isPreset = RemoteKeyRegistry.presetKeys.any { it.keyCode == keyCode }
+        _uiState.update { state ->
+            val updatedCustom = if (!isPreset && keyCode !in state.customCapturedKeyCodes) {
+                listOf(keyCode) + state.customCapturedKeyCodes
+            } else {
+                state.customCapturedKeyCodes
+            }
+            state.copy(
+                isCapturingRemoteKey = false,
+                customCapturedKeyCodes = updatedCustom,
+                editingRemoteKeySlot = RemoteKeyEditTarget(keyCode, RemotePressType.SHORT_PRESS),
+            )
+        }
+        showStatus("Captured: $label")
+    }
+
+    fun openRemoteActionPicker(keyCode: Int, pressType: RemotePressType) {
+        _uiState.update {
+            it.copy(
+                isCapturingRemoteKey = false,
+                editingRemoteKeySlot = RemoteKeyEditTarget(keyCode, pressType),
+            )
+        }
+    }
+
+    fun dismissRemoteActionPicker() {
+        _uiState.update { it.copy(editingRemoteKeySlot = null) }
+    }
+
+    fun updateRemoteKeyBinding(keyCode: Int, pressType: RemotePressType, action: RemoteAction) {
+        val currentMap = _uiState.value.settings.remoteKeyBindings.toMutableMap()
+        val existing = currentMap[keyCode] ?: RemoteKeyBinding(keyCode)
+        val updated = when (pressType) {
+            RemotePressType.SHORT_PRESS -> existing.copy(shortPress = action)
+            RemotePressType.LONG_PRESS -> existing.copy(longPress = action)
+        }
+        if (updated.isCustomized) {
+            currentMap[keyCode] = updated
+        } else {
+            currentMap.remove(keyCode)
+        }
+        _uiState.update { it.copy(editingRemoteKeySlot = null) }
+        viewModelScope.launch {
+            repository.setRemoteKeyBindings(currentMap)
+            val keyLabel = RemoteKeyRegistry.labelForKeyCode(keyCode)
+            val slotLabel = if (pressType == RemotePressType.LONG_PRESS) "Hold" else "Press"
+            showStatus("$slotLabel $keyLabel → ${action.label}")
+        }
+    }
+
+    fun resetRemoteKeyBindings() {
+        _uiState.update {
+            it.copy(
+                isCapturingRemoteKey = false,
+                editingRemoteKeySlot = null,
+                customCapturedKeyCodes = emptyList(),
+            )
+        }
+        viewModelScope.launch {
+            repository.setRemoteKeyBindings(emptyMap())
+            showStatus("Remote shortcuts reset to defaults")
+        }
+    }
+
+    fun switchToNextTab() {
+        val state = _uiState.value
+        if (state.tabs.size <= 1) {
+            showStatus("Only 1 tab open")
+            return
+        }
+        val currentIdx = state.tabs.indexOfFirst { it.id == state.activeTabId }.coerceAtLeast(0)
+        val nextTab = state.tabs[(currentIdx + 1) % state.tabs.size]
+        selectTab(nextTab.id)
+        showStatus("Tab: ${nextTab.title.ifBlank { "New Tab" }}")
+    }
+
+    fun toggleToolbarVisibility() {
+        val state = _uiState.value
+        if (state.activeTab.isHome) {
+            revealToolbar()
+            return
+        }
+        val nextHidden = !state.isToolbarHidden
+        _uiState.update { it.copy(isToolbarHidden = nextHidden) }
+        showStatus(if (nextHidden) "Toolbar hidden" else "Toolbar shown")
+    }
+
+    fun scrollWebToTop() {
+        val tab = _uiState.value.activeTab
+        if (!tab.isHome) {
+            revealToolbar()
+            _webCommands.tryEmit(WebCommand.ScrollToTop(tab.id))
+        }
+    }
+
+    fun executeRemoteAction(action: RemoteAction, keyCode: Int, isLongPress: Boolean) {
+        if (action == RemoteAction.DEFAULT || action == RemoteAction.NONE) return
+        val keyLabel = RemoteKeyRegistry.labelForKeyCode(keyCode)
+        val showHoldFeedback = isLongPress
+
+        when (action) {
+            RemoteAction.GO_BACK -> {
+                if (_uiState.value.activePanel != BrowserPanel.NONE) {
+                    closePanel()
+                } else {
+                    goBack()
+                }
+            }
+            RemoteAction.GO_FORWARD -> {
+                goForward()
+                if (showHoldFeedback) showStatus("Hold $keyLabel → Forward")
+            }
+            RemoteAction.RELOAD_OR_STOP -> {
+                reloadOrStop()
+                showStatus(if (showHoldFeedback) "Hold $keyLabel → Refresh" else "Refreshing page…")
+            }
+            RemoteAction.GO_HOME -> {
+                navigateHome()
+                if (showHoldFeedback) showStatus("Hold $keyLabel → Go Home")
+            }
+            RemoteAction.FOCUS_ADDRESS -> {
+                closePanel()
+                revealToolbar()
+                setEditingAddress(true)
+                _uiEvents.tryEmit(BrowserUiEvent.FocusAddressBar)
+            }
+            RemoteAction.VOICE_SEARCH -> {
+                closePanel()
+                revealToolbar()
+                _uiEvents.tryEmit(BrowserUiEvent.TriggerVoiceSearch)
+            }
+            RemoteAction.OPEN_TABS -> openPanel(BrowserPanel.TABS)
+            RemoteAction.NEW_TAB -> createNewTab(isPrivate = false)
+            RemoteAction.NEW_PRIVATE_TAB -> createNewTab(isPrivate = true)
+            RemoteAction.CLOSE_TAB -> {
+                closeTab(_uiState.value.activeTab.id)
+                showStatus("Tab closed")
+            }
+            RemoteAction.NEXT_TAB -> switchToNextTab()
+            RemoteAction.OPEN_BOOKMARKS -> openPanel(BrowserPanel.BOOKMARKS)
+            RemoteAction.TOGGLE_BOOKMARK -> toggleBookmarkForCurrentPage()
+            RemoteAction.OPEN_DOWNLOADS -> openPanel(BrowserPanel.DOWNLOADS)
+            RemoteAction.OPEN_EXTENSIONS -> openPanel(BrowserPanel.EXTENSIONS)
+            RemoteAction.OPEN_HISTORY -> openPanel(BrowserPanel.HISTORY)
+            RemoteAction.OPEN_SETTINGS -> openPanel(BrowserPanel.SETTINGS)
+            RemoteAction.TOGGLE_NAV_MODE -> toggleRemoteNavMode()
+            RemoteAction.TOGGLE_DESKTOP_MODE -> toggleDesktopMode()
+            RemoteAction.TOGGLE_TOOLBAR -> toggleToolbarVisibility()
+            RemoteAction.SCROLL_UP -> {
+                if (!_uiState.value.activeTab.isHome) {
+                    scrollWeb(-520)
+                }
+            }
+            RemoteAction.SCROLL_DOWN -> {
+                if (!_uiState.value.activeTab.isHome) {
+                    scrollWeb(520)
+                }
+            }
+            RemoteAction.SCROLL_TOP -> {
+                scrollWebToTop()
+                showStatus("Scrolled to top")
+            }
+            RemoteAction.ZOOM_IN -> {
+                adjustTextZoom(10)
+                showStatus("Zoom: ${(_uiState.value.settings.textZoomPercent + 10).coerceAtMost(160)}%")
+            }
+            RemoteAction.ZOOM_OUT -> {
+                adjustTextZoom(-10)
+                showStatus("Zoom: ${(_uiState.value.settings.textZoomPercent - 10).coerceAtLeast(75)}%")
+            }
+            RemoteAction.TOGGLE_REMOTE_PAD -> toggleRemotePad()
+            RemoteAction.CYCLE_ORIENTATION -> cycleScreenOrientationMode()
+            RemoteAction.DEFAULT, RemoteAction.NONE -> Unit
+        }
     }
 
     fun setWebFocused(focused: Boolean) {

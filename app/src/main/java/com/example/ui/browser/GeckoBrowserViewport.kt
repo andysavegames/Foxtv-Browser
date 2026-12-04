@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -352,7 +353,11 @@ fun GeckoBrowserViewport(
             },
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties {
+                    canFocus = !activeTab.isHome && !isOverlayActive
+                },
             factory = { ctx ->
                 GeckoView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(

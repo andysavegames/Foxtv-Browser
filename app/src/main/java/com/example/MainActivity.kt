@@ -25,6 +25,7 @@ import com.example.gecko.TvMemoryProfile
 import com.example.remote.RemoteKeyEventInterceptor
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.theme.FoxTvTheme
+import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.ScreenOrientationMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,6 +109,31 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (::remoteKeyInterceptor.isInitialized && remoteKeyInterceptor.onDispatchKeyEvent(event)) {
             return true
+        }
+        // Guarantee a single remote Back/Escape press always closes an open hamburger drawer panel,
+        // even if a native view or focus trap holds window focus.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            val state = browserViewModel.uiState.value
+            val hasBlockingModal = state.isCapturingRemoteKey ||
+                state.editingRemoteKeySlot != null ||
+                state.showAddShortcutDialog ||
+                state.pendingDownload != null ||
+                state.pendingDeleteDownload != null ||
+                state.pendingExtensionPrompt != null ||
+                isVoiceListening ||
+                currentFocus is EditText
+            if (state.activePanel != BrowserPanel.NONE && !hasBlockingModal) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    if (state.activePanel == BrowserPanel.REMOTE_KEYMAP ||
+                        state.activePanel == BrowserPanel.REMOTE_GUIDE
+                    ) {
+                        browserViewModel.openPanel(BrowserPanel.SETTINGS)
+                    } else {
+                        browserViewModel.closePanel()
+                    }
+                }
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

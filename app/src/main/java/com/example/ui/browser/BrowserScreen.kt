@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,9 +112,11 @@ fun BrowserScreen(
     }
 
     val toolbarFocusRequester = remember { FocusRequester() }
+    val homeFocusRequester = remember { FocusRequester() }
     val webFocusRequester = remember { FocusRequester() }
     var isToolbarFocused by remember { mutableStateOf(false) }
     var pendingToolbarFocus by remember { mutableStateOf(false) }
+    var wasBackgroundBlocked by remember { mutableStateOf(false) }
 
     // TV Remote & Device Microphone Voice Search controller + permission flow
     val voiceController = remember(context) { VoiceSearchController(context) }
@@ -227,8 +230,8 @@ fun BrowserScreen(
         }
     }
 
-    // Unified TV Remote Back key stack
-    BackHandler {
+    // Unified TV Remote Back key stack (shared by BackHandler and Key.Back / Key.Escape preview handler)
+    fun handleBackAction() {
         when {
             state.isCapturingRemoteKey -> {
                 viewModel.cancelCapturingRemoteKey()
@@ -254,19 +257,16 @@ fun BrowserScreen(
             state.isFullscreenVideo -> {
                 viewModel.exitFullscreenVideo()
             }
-            state.activePanel == BrowserPanel.REMOTE_KEYMAP -> {
+            state.activePanel == BrowserPanel.REMOTE_KEYMAP ||
+                state.activePanel == BrowserPanel.REMOTE_GUIDE -> {
                 viewModel.openPanel(BrowserPanel.SETTINGS)
             }
             state.activePanel != BrowserPanel.NONE -> {
                 viewModel.closePanel()
-                runCatching {
-                    if (activeTab.isHome) toolbarFocusRequester.requestFocus()
-                    else webFocusRequester.requestFocus()
-                }
             }
             state.isEditingAddress -> {
                 viewModel.setEditingAddress(false)
-                runCatching { toolbarFocusRequester.requestFocus() }
+                pendingToolbarFocus = true
             }
             !activeTab.isHome -> {
                 viewModel.goBack()
@@ -281,6 +281,10 @@ fun BrowserScreen(
                 }
             }
         }
+    }
+
+    BackHandler {
+        handleBackAction()
     }
 
     val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE ||
@@ -312,12 +316,33 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(isBackgroundBlocked) {
+        if (wasBackgroundBlocked && !isBackgroundBlocked) {
+            runCatching {
+                if (activeTab.isHome) homeFocusRequester.requestFocus()
+                else webFocusRequester.requestFocus()
+            }
+        }
+        wasBackgroundBlocked = isBackgroundBlocked
+    }
+
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianMidnight)
             .onPreviewKeyEvent { keyEvent ->
+                // Directly intercept Back & Escape whenever the hamburger drawer, modal, or fullscreen
+                // overlay is open so a single remote Back press always closes it reliably.
+                if ((keyEvent.key == Key.Back || keyEvent.key == Key.Escape) &&
+                    (isBackgroundBlocked || state.isFullscreenVideo)
+                ) {
+                    if (keyEvent.type == KeyEventType.KeyUp) {
+                        handleBackAction()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+
                 if (keyEvent.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
                 when (keyEvent.key) {
                     Key.Menu, Key.Info, Key.Guide -> {
@@ -362,12 +387,18 @@ fun BrowserScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .focusProperties {
-                    canFocus = !isBackgroundBlocked
-                    enter = {
-                        if (isBackgroundBlocked) FocusRequester.Cancel else FocusRequester.Default
+                .then(
+                    if (isBackgroundBlocked) {
+                        Modifier
+                            .focusGroup()
+                            .focusProperties {
+                                canFocus = false
+                                enter = { FocusRequester.Cancel }
+                            }
+                    } else {
+                        Modifier
                     }
-                },
+                ),
         ) {
             if (!hideToolbar) {
                 BrowserTopBar(
@@ -404,6 +435,9 @@ fun BrowserScreen(
                     onToolbarFocusChanged = { isToolbarFocused = it },
                     onMoveFocusToWeb = {
                         runCatching { webFocusRequester.requestFocus() }
+                    },
+                    onMoveFocusToHome = {
+                        runCatching { homeFocusRequester.requestFocus() }
                     },
                 )
             }
@@ -502,6 +536,7 @@ fun BrowserScreen(
                         onNewPrivateTab = { viewModel.createNewTab(isPrivate = true) },
                         onAddShortcut = viewModel::openAddShortcutDialog,
                         onOpenPanel = viewModel::openPanel,
+                        homeFocusRequester = homeFocusRequester,
                     )
                 }
             }
@@ -526,10 +561,6 @@ fun BrowserScreen(
             customCapturedKeyCodes = state.customCapturedKeyCodes,
             onClose = {
                 viewModel.closePanel()
-                runCatching {
-                    if (activeTab.isHome) toolbarFocusRequester.requestFocus()
-                    else webFocusRequester.requestFocus()
-                }
             },
             onSwitchPanel = viewModel::openPanel,
             onSelectTab = viewModel::selectTab,

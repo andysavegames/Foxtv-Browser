@@ -5,8 +5,10 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
@@ -872,6 +874,14 @@ private fun HistoryPanelContent(
     }
 }
 
+private enum class SettingsGroup {
+    DISPLAY,
+    TOOLBAR,
+    NAVIGATION,
+    PRIVACY,
+    DOWNLOADS,
+}
+
 @Composable
 private fun SettingsPanelContent(
     settings: BrowserSettings,
@@ -902,7 +912,13 @@ private fun SettingsPanelContent(
     onOpenRemoteGuide: () -> Unit,
     onOpenRemoteKeymap: () -> Unit,
 ) {
+    var expandedGroup by remember { mutableStateOf<SettingsGroup?>(null) }
     var searchEngineDropdownExpanded by remember { mutableStateOf(false) }
+
+    fun toggleGroup(group: SettingsGroup) {
+        expandedGroup = if (expandedGroup == group) null else group
+    }
+
     val downloadFolderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri ->
@@ -911,9 +927,25 @@ private fun SettingsPanelContent(
         }
     }
 
+    val visibleToolbarCount = listOf(
+        settings.showToolbarNavMode,
+        settings.showToolbarDesktopMode,
+        settings.showToolbarDownloads,
+        settings.showToolbarExtensions,
+        settings.showToolbarBookmark,
+        settings.showToolbarTabs,
+    ).count { it }
+
+    val customKeyCount = settings.remoteKeyBindings.values.count { it.isCustomized }
+    val downloadHandlerSummary = when (settings.downloadHandlerMode) {
+        DownloadHandlerMode.ASK -> "Ask"
+        DownloadHandlerMode.BUILTIN -> "Turbo"
+        DownloadHandlerMode.ABDM -> "ABDM"
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "settings_tv_memory_profile") {
             Surface(
@@ -948,649 +980,450 @@ private fun SettingsPanelContent(
             }
         }
 
-        item(key = "settings_screen_orientation") {
-            SectionLabel(stringResource(R.string.settings_orientation_title))
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvActionPill(
-                    label = stringResource(R.string.orientation_auto),
-                    icon = Icons.Rounded.ScreenRotation,
-                    selected = settings.screenOrientationMode == ScreenOrientationMode.AUTO,
-                    onClick = { onSetScreenOrientation(ScreenOrientationMode.AUTO) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("orientation_auto_button"),
-                )
-                TvActionPill(
-                    label = stringResource(R.string.orientation_landscape),
-                    icon = Icons.Rounded.StayCurrentLandscape,
-                    selected = settings.screenOrientationMode == ScreenOrientationMode.LANDSCAPE,
-                    onClick = { onSetScreenOrientation(ScreenOrientationMode.LANDSCAPE) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("orientation_landscape_button"),
-                )
-                TvActionPill(
-                    label = stringResource(R.string.orientation_portrait),
-                    icon = Icons.Rounded.StayCurrentPortrait,
-                    selected = settings.screenOrientationMode == ScreenOrientationMode.PORTRAIT,
-                    onClick = { onSetScreenOrientation(ScreenOrientationMode.PORTRAIT) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("orientation_portrait_button"),
-                )
-            }
-        }
-
-        item(key = "settings_auto_hide_toolbar") {
-            SettingsToggleRow(
+        // 1. Display & Interface (UI Size, Orientation, Text Scale, Desktop Mode)
+        item(key = "settings_group_display") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.settings_group_display),
+                summary = "${settings.uiScalePercent}% UI • ${settings.screenOrientationMode.label} • ${settings.textZoomPercent}% Text",
                 icon = Icons.Rounded.Tune,
-                title = stringResource(R.string.settings_auto_hide_toolbar_title),
-                subtitle = stringResource(R.string.settings_auto_hide_toolbar_subtitle),
-                checked = settings.autoHideToolbar,
-                onToggle = { onSetAutoHideToolbar(!settings.autoHideToolbar) },
-            )
-        }
-
-        item(key = "settings_customize_toolbar") {
-            SectionLabel(stringResource(R.string.settings_customize_toolbar_title))
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ElevatedSlate.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
+                expanded = expandedGroup == SettingsGroup.DISPLAY,
+                onToggle = { toggleGroup(SettingsGroup.DISPLAY) },
+                testTag = "settings_group_display",
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Browser UI Size (30% - 100%)
+                SectionLabel("${stringResource(R.string.settings_ui_scale_title)} (${settings.uiScalePercent}%)")
+                Text(
+                    text = stringResource(R.string.settings_ui_scale_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_customize_toolbar_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30, 50, 75, 100).forEach { preset ->
                         TvActionPill(
-                            label = "Cursor / D-Pad",
-                            icon = Icons.Rounded.Mouse,
-                            selected = settings.showToolbarNavMode,
-                            onClick = { onSetShowToolbarNavMode(!settings.showToolbarNavMode) },
+                            label = "$preset%",
+                            selected = settings.uiScalePercent == preset,
+                            onClick = { onSetUiScalePercent(preset) },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("toolbar_toggle_nav_mode"),
-                        )
-                        TvActionPill(
-                            label = "Desktop",
-                            icon = Icons.Rounded.DesktopWindows,
-                            selected = settings.showToolbarDesktopMode,
-                            onClick = { onSetShowToolbarDesktopMode(!settings.showToolbarDesktopMode) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("toolbar_toggle_desktop"),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TvActionPill(
-                            label = "Downloads",
-                            icon = Icons.Rounded.Download,
-                            selected = settings.showToolbarDownloads,
-                            onClick = { onSetShowToolbarDownloads(!settings.showToolbarDownloads) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("toolbar_toggle_downloads"),
-                        )
-                        TvActionPill(
-                            label = "Extensions",
-                            icon = Icons.Rounded.Extension,
-                            selected = settings.showToolbarExtensions,
-                            onClick = { onSetShowToolbarExtensions(!settings.showToolbarExtensions) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("toolbar_toggle_extensions"),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TvActionPill(
-                            label = "Bookmark",
-                            icon = Icons.Rounded.Bookmark,
-                            selected = settings.showToolbarBookmark,
-                            onClick = { onSetShowToolbarBookmark(!settings.showToolbarBookmark) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("toolbar_toggle_bookmark"),
-                        )
-                        TvActionPill(
-                            label = "Tabs",
-                            icon = Icons.Rounded.Tab,
-                            selected = settings.showToolbarTabs,
-                            onClick = { onSetShowToolbarTabs(!settings.showToolbarTabs) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("toolbar_toggle_tabs"),
+                                .testTag("settings_ui_scale_$preset"),
                         )
                     }
                 }
-            }
-        }
-
-        item(key = "settings_download_manager") {
-            SectionLabel(stringResource(R.string.settings_download_section))
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ElevatedSlate.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val destinationPreview = DownloadDestinationHelper.formatDestinationPreview(
-                        customFolderLabel = settings.downloadFolderLabel,
-                        organizeByCategory = settings.organizeDownloadsByCategory,
-                    )
-                    val hasCustomFolder = settings.downloadFolderTreeUri.isNotBlank()
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_download_destination_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary,
-                        )
-                        Text(
-                            text = if (hasCustomFolder) "Custom" else "Default",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (hasCustomFolder) EmeraldSafe else TextMuted,
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ObsidianMidnight.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = destinationPreview,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = EmberOrange,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("settings_download_destination_path"),
-                            )
-                            if (settings.organizeDownloadsByCategory) {
-                                Text(
-                                    text = stringResource(R.string.settings_download_categories_preview),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted,
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TvActionPill(
-                            label = stringResource(R.string.settings_download_choose_folder),
-                            icon = Icons.Rounded.FolderOpen,
-                            selected = true,
-                            focusColor = EmberOrange,
-                            onClick = {
-                                val initialDownloadsUri = runCatching {
-                                    DocumentsContract.buildDocumentUri(
-                                        "com.android.externalstorage.documents",
-                                        "primary:Download",
-                                    )
-                                }.getOrNull()
-                                downloadFolderPickerLauncher.launch(initialDownloadsUri)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_download_choose_folder_btn"),
-                        )
-                        if (hasCustomFolder) {
-                            TvActionPill(
-                                label = stringResource(R.string.settings_download_reset_folder),
-                                icon = Icons.Rounded.Restore,
-                                focusColor = TextSecondary,
-                                onClick = onResetDownloadFolder,
-                                modifier = Modifier.testTag("settings_download_reset_folder_btn"),
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = stringResource(R.string.settings_download_folder_tip),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                    )
-
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.FolderOpen,
-                        title = stringResource(R.string.settings_download_categories_title),
-                        subtitle = stringResource(R.string.settings_download_categories_subtitle),
-                        checked = settings.organizeDownloadsByCategory,
-                        onToggle = { onSetOrganizeDownloadsByCategory(!settings.organizeDownloadsByCategory) },
-                        accentColor = EmeraldSafe,
-                    )
-
-                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Multi-Part Threads",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary,
-                        )
-                        Text(
-                            text = if (isAbdmInstalled) "ABDM Detected" else "ABDM Not Installed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isAbdmInstalled) EmeraldSafe else TextMuted,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(2, 4, 8).forEach { count ->
-                            TvActionPill(
-                                label = "$count Parts",
-                                selected = settings.downloadThreadCount == count,
-                                onClick = { onSetDownloadThreadCount(count) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_threads_$count"),
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Download Handler",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextSecondary,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        DownloadHandlerMode.entries.forEach { mode ->
-                            TvActionPill(
-                                label = when (mode) {
-                                    DownloadHandlerMode.ASK -> "Ask"
-                                    DownloadHandlerMode.BUILTIN -> "Turbo"
-                                    DownloadHandlerMode.ABDM -> "ABDM"
-                                },
-                                selected = settings.downloadHandlerMode == mode,
-                                onClick = { onSetDownloadHandlerMode(mode) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_dl_handler_${mode.name.lowercase()}"),
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = stringResource(R.string.settings_delete_behavior_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextSecondary,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TvActionPill(
-                            label = stringResource(R.string.delete_behavior_ask),
-                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.ASK,
-                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.ASK) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_delete_ask"),
-                        )
-                        TvActionPill(
-                            label = stringResource(R.string.delete_behavior_history),
-                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.HISTORY_ONLY,
-                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.HISTORY_ONLY) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_delete_history"),
-                        )
-                        TvActionPill(
-                            label = stringResource(R.string.delete_behavior_permanent),
-                            selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.PERMANENT,
-                            focusColor = CrimsonAlert,
-                            onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.PERMANENT) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_delete_permanent"),
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "settings_ui_scale") {
-            SectionLabel("${stringResource(R.string.settings_ui_scale_title)} (${settings.uiScalePercent}%)")
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ElevatedSlate.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_ui_scale_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(30, 50, 75, 100).forEach { preset ->
-                            TvActionPill(
-                                label = "$preset%",
-                                selected = settings.uiScalePercent == preset,
-                                onClick = { onSetUiScalePercent(preset) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_ui_scale_$preset"),
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TvIconButton(
-                            icon = Icons.Rounded.Remove,
-                            contentDescription = "Decrease browser UI size",
-                            enabled = settings.uiScalePercent > 30,
-                            onClick = { onAdjustUiScale(-5) },
-                            modifier = Modifier.testTag("settings_ui_scale_minus"),
-                        )
-                        Text(
-                            text = "${settings.uiScalePercent}%",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TvIconButton(
-                            icon = Icons.Rounded.Add,
-                            contentDescription = "Increase browser UI size",
-                            enabled = settings.uiScalePercent < 100,
-                            onClick = { onAdjustUiScale(5) },
-                            modifier = Modifier.testTag("settings_ui_scale_plus"),
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "settings_remote_keymap_entry") {
-            val customCount = settings.remoteKeyBindings.values.count { it.isCustomized }
-            SectionLabel(stringResource(R.string.panel_remote_keymap))
-            Spacer(modifier = Modifier.height(6.dp))
-            TvFocusableSurface(
-                onClick = onOpenRemoteKeymap,
-                shape = RoundedCornerShape(16.dp),
-                containerColor = ElevatedSlate.copy(alpha = 0.86f),
-                focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
-                focusBorderColor = EmberOrange,
-                focusedScale = 1.02f,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_open_remote_keymap_btn"),
-            ) { isFocused ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SettingsRemote,
-                        contentDescription = null,
-                        tint = if (isFocused) Color.White else EmberOrange,
-                        modifier = Modifier.size(24.dp),
+                    TvIconButton(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "Decrease browser UI size",
+                        enabled = settings.uiScalePercent > 30,
+                        onClick = { onAdjustUiScale(-5) },
+                        modifier = Modifier.testTag("settings_ui_scale_minus"),
                     )
-                    Column(
+                    Text(
+                        text = "${settings.uiScalePercent}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_remap_remote_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_remap_remote_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextMuted,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (customCount > 0) EmeraldSafe.copy(alpha = 0.18f) else MidnightSlate,
-                        border = BorderStroke(
-                            1.dp,
-                            if (customCount > 0) EmeraldSafe.copy(alpha = 0.6f) else BorderSubtle,
-                        ),
-                    ) {
-                        Text(
-                            text = if (customCount > 0) "$customCount custom" else "Configure",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (customCount > 0) EmeraldSafe else TextSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
+                    )
+                    TvIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Increase browser UI size",
+                        enabled = settings.uiScalePercent < 100,
+                        onClick = { onAdjustUiScale(5) },
+                        modifier = Modifier.testTag("settings_ui_scale_plus"),
+                    )
                 }
-            }
-        }
 
-        item {
-            SectionLabel("TV Remote Navigation Mode")
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvActionPill(
-                    label = "Virtual Cursor",
-                    icon = Icons.Rounded.Mouse,
-                    selected = settings.remoteNavMode == RemoteNavMode.CURSOR,
-                    onClick = { onSetRemoteNavMode(RemoteNavMode.CURSOR) },
-                    modifier = Modifier.weight(1f),
-                )
-                TvActionPill(
-                    label = "D-Pad Scroll",
-                    icon = Icons.Rounded.SwapVert,
-                    selected = settings.remoteNavMode == RemoteNavMode.DPAD_SCROLL,
-                    onClick = { onSetRemoteNavMode(RemoteNavMode.DPAD_SCROLL) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
 
-        item {
-            SectionLabel("Cursor Glide Speed")
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CursorSpeed.entries.forEach { speed ->
+                // Screen Orientation
+                SectionLabel(stringResource(R.string.settings_orientation_title))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TvActionPill(
-                        label = speed.label,
-                        selected = settings.cursorSpeed == speed,
-                        onClick = { onSetCursorSpeed(speed) },
+                        label = stringResource(R.string.orientation_auto),
+                        icon = Icons.Rounded.ScreenRotation,
+                        selected = settings.screenOrientationMode == ScreenOrientationMode.AUTO,
+                        onClick = { onSetScreenOrientation(ScreenOrientationMode.AUTO) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("orientation_auto_button"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.orientation_landscape),
+                        icon = Icons.Rounded.StayCurrentLandscape,
+                        selected = settings.screenOrientationMode == ScreenOrientationMode.LANDSCAPE,
+                        onClick = { onSetScreenOrientation(ScreenOrientationMode.LANDSCAPE) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("orientation_landscape_button"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.orientation_portrait),
+                        icon = Icons.Rounded.StayCurrentPortrait,
+                        selected = settings.screenOrientationMode == ScreenOrientationMode.PORTRAIT,
+                        onClick = { onSetScreenOrientation(ScreenOrientationMode.PORTRAIT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("orientation_portrait_button"),
+                    )
+                }
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                // TV Text Scale
+                SectionLabel("TV Text Scale (${settings.textZoomPercent}%)")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TvIconButton(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "Decrease text size",
+                        onClick = { onAdjustZoom(-10) },
+                    )
+                    Text(
+                        text = "${settings.textZoomPercent}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
+                    )
+                    TvIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Increase text size",
+                        onClick = { onAdjustZoom(10) },
+                    )
+                }
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                // Widescreen Desktop Mode
+                SettingsToggleRow(
+                    icon = Icons.Rounded.DesktopWindows,
+                    title = "Widescreen TV Desktop Mode",
+                    subtitle = "Load full desktop layouts suited for large TV displays",
+                    checked = settings.desktopMode,
+                    onToggle = { onSetDesktopMode(!settings.desktopMode) },
+                )
+            }
+        }
+
+        // 2. Toolbar & Controls (Auto-Hide Toolbar + Customize Toolbar Buttons)
+        item(key = "settings_group_toolbar") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.settings_group_toolbar),
+                summary = "Auto-Hide ${if (settings.autoHideToolbar) "ON" else "OFF"} • $visibleToolbarCount buttons shown",
+                icon = Icons.Rounded.Tab,
+                expanded = expandedGroup == SettingsGroup.TOOLBAR,
+                onToggle = { toggleGroup(SettingsGroup.TOOLBAR) },
+                testTag = "settings_group_toolbar",
+            ) {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.settings_auto_hide_toolbar_title),
+                    subtitle = stringResource(R.string.settings_auto_hide_toolbar_subtitle),
+                    checked = settings.autoHideToolbar,
+                    onToggle = { onSetAutoHideToolbar(!settings.autoHideToolbar) },
+                )
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                SectionLabel(stringResource(R.string.settings_customize_toolbar_title))
+                Text(
+                    text = stringResource(R.string.settings_customize_toolbar_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvActionPill(
+                        label = "Cursor / D-Pad",
+                        icon = Icons.Rounded.Mouse,
+                        selected = settings.showToolbarNavMode,
+                        onClick = { onSetShowToolbarNavMode(!settings.showToolbarNavMode) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_nav_mode"),
+                    )
+                    TvActionPill(
+                        label = "Desktop",
+                        icon = Icons.Rounded.DesktopWindows,
+                        selected = settings.showToolbarDesktopMode,
+                        onClick = { onSetShowToolbarDesktopMode(!settings.showToolbarDesktopMode) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_desktop"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvActionPill(
+                        label = "Downloads",
+                        icon = Icons.Rounded.Download,
+                        selected = settings.showToolbarDownloads,
+                        onClick = { onSetShowToolbarDownloads(!settings.showToolbarDownloads) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_downloads"),
+                    )
+                    TvActionPill(
+                        label = "Extensions",
+                        icon = Icons.Rounded.Extension,
+                        selected = settings.showToolbarExtensions,
+                        onClick = { onSetShowToolbarExtensions(!settings.showToolbarExtensions) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_extensions"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvActionPill(
+                        label = "Bookmark",
+                        icon = Icons.Rounded.Bookmark,
+                        selected = settings.showToolbarBookmark,
+                        onClick = { onSetShowToolbarBookmark(!settings.showToolbarBookmark) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_bookmark"),
+                    )
+                    TvActionPill(
+                        label = "Tabs",
+                        icon = Icons.Rounded.Tab,
+                        selected = settings.showToolbarTabs,
+                        onClick = { onSetShowToolbarTabs(!settings.showToolbarTabs) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toolbar_toggle_tabs"),
                     )
                 }
             }
         }
 
-        item {
-            SettingsToggleRow(
-                icon = Icons.Rounded.DesktopWindows,
-                title = "Widescreen TV Desktop Mode",
-                subtitle = "Load full desktop layouts suited for large TV displays",
-                checked = settings.desktopMode,
-                onToggle = { onSetDesktopMode(!settings.desktopMode) },
-            )
-        }
-
-        item {
-            SettingsToggleRow(
-                icon = Icons.Rounded.Shield,
-                title = "Tracking Protection Shield",
-                subtitle = "Block ad trackers and analytics scripts automatically",
-                checked = settings.trackerShieldEnabled,
-                accentColor = EmeraldSafe,
-                onToggle = { onSetTrackerShield(!settings.trackerShieldEnabled) },
-            )
-        }
-
-        item {
-            SectionLabel("TV Text Scale (${settings.textZoomPercent}%)")
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // 3. Navigation & Remote (Nav Mode, Cursor Speed, Remap Remote Buttons, Guide)
+        item(key = "settings_group_navigation") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.settings_group_navigation),
+                summary = "${settings.remoteNavMode.label} • ${settings.cursorSpeed.label}" +
+                    if (customKeyCount > 0) " • $customKeyCount remapped" else "",
+                icon = Icons.Rounded.SettingsRemote,
+                expanded = expandedGroup == SettingsGroup.NAVIGATION,
+                onToggle = { toggleGroup(SettingsGroup.NAVIGATION) },
+                testTag = "settings_group_navigation",
             ) {
-                TvIconButton(
-                    icon = Icons.Rounded.Remove,
-                    contentDescription = "Decrease text size",
-                    onClick = { onAdjustZoom(-10) },
-                )
-                Text(
-                    text = "${settings.textZoomPercent}%",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                TvIconButton(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = "Increase text size",
-                    onClick = { onAdjustZoom(10) },
-                )
-            }
-        }
+                SectionLabel("TV Remote Navigation Mode")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvActionPill(
+                        label = "Virtual Cursor",
+                        icon = Icons.Rounded.Mouse,
+                        selected = settings.remoteNavMode == RemoteNavMode.CURSOR,
+                        onClick = { onSetRemoteNavMode(RemoteNavMode.CURSOR) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TvActionPill(
+                        label = "D-Pad Scroll",
+                        icon = Icons.Rounded.SwapVert,
+                        selected = settings.remoteNavMode == RemoteNavMode.DPAD_SCROLL,
+                        onClick = { onSetRemoteNavMode(RemoteNavMode.DPAD_SCROLL) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
-        item(key = "settings_search_engine_dropdown") {
-            SectionLabel(stringResource(R.string.settings_search_engine_title))
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                SectionLabel("Cursor Glide Speed")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CursorSpeed.entries.forEach { speed ->
+                        TvActionPill(
+                            label = speed.label,
+                            selected = settings.cursorSpeed == speed,
+                            onClick = { onSetCursorSpeed(speed) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                // Remap Remote Buttons entry
                 TvFocusableSurface(
-                    onClick = { searchEngineDropdownExpanded = !searchEngineDropdownExpanded },
-                    selected = searchEngineDropdownExpanded,
+                    onClick = onOpenRemoteKeymap,
                     shape = RoundedCornerShape(14.dp),
-                    containerColor = ElevatedSlate.copy(alpha = 0.85f),
-                    focusedContainerColor = EmberOrange.copy(alpha = 0.22f),
+                    containerColor = ElevatedSlate.copy(alpha = 0.86f),
+                    focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
                     focusBorderColor = EmberOrange,
                     focusedScale = 1.02f,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("settings_search_engine_dropdown_trigger"),
+                        .testTag("settings_open_remote_keymap_btn"),
                 ) { isFocused ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = Icons.Rounded.SettingsRemote,
                             contentDescription = null,
                             tint = if (isFocused) Color.White else EmberOrange,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = settings.searchEngine.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (searchEngineDropdownExpanded) {
-                                Icons.Rounded.KeyboardArrowUp
-                            } else {
-                                Icons.Rounded.KeyboardArrowDown
-                            },
-                            contentDescription = if (searchEngineDropdownExpanded) {
-                                "Collapse search engine list"
-                            } else {
-                                "Expand search engine list"
-                            },
-                            tint = if (isFocused) Color.White else TextSecondary,
                             modifier = Modifier.size(22.dp),
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_remap_remote_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_remap_remote_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextMuted,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (customKeyCount > 0) EmeraldSafe.copy(alpha = 0.18f) else MidnightSlate,
+                            border = BorderStroke(
+                                1.dp,
+                                if (customKeyCount > 0) EmeraldSafe.copy(alpha = 0.6f) else BorderSubtle,
+                            ),
+                        ) {
+                            Text(
+                                text = if (customKeyCount > 0) "$customKeyCount custom" else "Configure",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (customKeyCount > 0) EmeraldSafe else TextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
 
-                AnimatedVisibility(visible = searchEngineDropdownExpanded) {
-                    Surface(
+                TvActionPill(
+                    label = "View TV Remote Shortcuts Guide",
+                    icon = Icons.Rounded.Gamepad,
+                    onClick = onOpenRemoteGuide,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_open_remote_guide_btn"),
+                )
+            }
+        }
+
+        // 4. Search & Privacy (Search Engine Dropdown + Tracking Shield)
+        item(key = "settings_group_privacy") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.settings_group_privacy),
+                summary = "${settings.searchEngine.label} • Shield ${if (settings.trackerShieldEnabled) "ON" else "OFF"}",
+                icon = Icons.Rounded.Shield,
+                accentColor = EmeraldSafe,
+                expanded = expandedGroup == SettingsGroup.PRIVACY,
+                onToggle = { toggleGroup(SettingsGroup.PRIVACY) },
+                testTag = "settings_group_privacy",
+            ) {
+                SectionLabel(stringResource(R.string.settings_search_engine_title))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TvFocusableSurface(
+                        onClick = { searchEngineDropdownExpanded = !searchEngineDropdownExpanded },
+                        selected = searchEngineDropdownExpanded,
                         shape = RoundedCornerShape(14.dp),
-                        color = ObsidianMidnight.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, EmberOrange.copy(alpha = 0.45f)),
-                        shadowElevation = 10.dp,
+                        containerColor = ElevatedSlate.copy(alpha = 0.85f),
+                        focusedContainerColor = EmberOrange.copy(alpha = 0.22f),
+                        focusBorderColor = EmberOrange,
+                        focusedScale = 1.02f,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("settings_search_engine_dropdown_menu"),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .testTag("settings_search_engine_dropdown_trigger"),
+                    ) { isFocused ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            SearchEngine.entries.forEach { engine ->
-                                val isSelected = settings.searchEngine == engine
-                                TvFocusableSurface(
-                                    onClick = {
-                                        onSetSearchEngine(engine)
-                                        searchEngineDropdownExpanded = false
-                                    },
-                                    selected = isSelected,
-                                    shape = RoundedCornerShape(12.dp),
-                                    containerColor = ElevatedSlate.copy(alpha = 0.65f),
-                                    focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
-                                    focusBorderColor = if (isSelected) EmeraldSafe else EmberOrange,
-                                    focusedScale = 1.02f,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_search_engine_option_${engine.name.lowercase()}"),
-                                ) { isFocused ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = engine.label,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected",
-                                                tint = EmeraldSafe,
-                                                modifier = Modifier.size(18.dp),
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = if (isFocused) Color.White else EmberOrange,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = settings.searchEngine.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (searchEngineDropdownExpanded) {
+                                    Icons.Rounded.KeyboardArrowUp
+                                } else {
+                                    Icons.Rounded.KeyboardArrowDown
+                                },
+                                contentDescription = if (searchEngineDropdownExpanded) {
+                                    "Collapse search engine list"
+                                } else {
+                                    "Expand search engine list"
+                                },
+                                tint = if (isFocused) Color.White else TextSecondary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = searchEngineDropdownExpanded) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MidnightSlate.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, EmberOrange.copy(alpha = 0.45f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_search_engine_dropdown_menu"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                SearchEngine.entries.forEach { engine ->
+                                    val isSelected = settings.searchEngine == engine
+                                    TvFocusableSurface(
+                                        onClick = {
+                                            onSetSearchEngine(engine)
+                                            searchEngineDropdownExpanded = false
+                                        },
+                                        selected = isSelected,
+                                        shape = RoundedCornerShape(12.dp),
+                                        containerColor = ElevatedSlate.copy(alpha = 0.65f),
+                                        focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
+                                        focusBorderColor = if (isSelected) EmeraldSafe else EmberOrange,
+                                        focusedScale = 1.02f,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_search_engine_option_${engine.name.lowercase()}"),
+                                    ) { isFocused ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = engine.label,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = EmeraldSafe,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1598,18 +1431,325 @@ private fun SettingsPanelContent(
                         }
                     }
                 }
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Shield,
+                    title = "Tracking Protection Shield",
+                    subtitle = "Block ad trackers and analytics scripts automatically",
+                    checked = settings.trackerShieldEnabled,
+                    accentColor = EmeraldSafe,
+                    onToggle = { onSetTrackerShield(!settings.trackerShieldEnabled) },
+                )
             }
         }
 
-        item {
-            TvActionPill(
-                label = "View TV Remote Shortcuts Guide",
-                icon = Icons.Rounded.Gamepad,
-                onClick = onOpenRemoteGuide,
+        // 5. Download Manager (Folder, Category Sort, Threads, Handler, Delete Behavior)
+        item(key = "settings_group_downloads") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.settings_group_downloads),
+                summary = "${settings.downloadThreadCount} Parts • $downloadHandlerSummary",
+                icon = Icons.Rounded.Download,
+                expanded = expandedGroup == SettingsGroup.DOWNLOADS,
+                onToggle = { toggleGroup(SettingsGroup.DOWNLOADS) },
+                testTag = "settings_group_downloads",
+            ) {
+                val destinationPreview = DownloadDestinationHelper.formatDestinationPreview(
+                    customFolderLabel = settings.downloadFolderLabel,
+                    organizeByCategory = settings.organizeDownloadsByCategory,
+                )
+                val hasCustomFolder = settings.downloadFolderTreeUri.isNotBlank()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_download_destination_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                    )
+                    Text(
+                        text = if (hasCustomFolder) "Custom" else "Default",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasCustomFolder) EmeraldSafe else TextMuted,
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MidnightSlate.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = destinationPreview,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmberOrange,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("settings_download_destination_path"),
+                        )
+                        if (settings.organizeDownloadsByCategory) {
+                            Text(
+                                text = stringResource(R.string.settings_download_categories_preview),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvActionPill(
+                        label = stringResource(R.string.settings_download_choose_folder),
+                        icon = Icons.Rounded.FolderOpen,
+                        selected = true,
+                        focusColor = EmberOrange,
+                        onClick = {
+                            val initialDownloadsUri = runCatching {
+                                DocumentsContract.buildDocumentUri(
+                                    "com.android.externalstorage.documents",
+                                    "primary:Download",
+                                )
+                            }.getOrNull()
+                            downloadFolderPickerLauncher.launch(initialDownloadsUri)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_download_choose_folder_btn"),
+                    )
+                    if (hasCustomFolder) {
+                        TvActionPill(
+                            label = stringResource(R.string.settings_download_reset_folder),
+                            icon = Icons.Rounded.Restore,
+                            focusColor = TextSecondary,
+                            onClick = onResetDownloadFolder,
+                            modifier = Modifier.testTag("settings_download_reset_folder_btn"),
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_download_folder_tip),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+
+                SettingsToggleRow(
+                    icon = Icons.Rounded.FolderOpen,
+                    title = stringResource(R.string.settings_download_categories_title),
+                    subtitle = stringResource(R.string.settings_download_categories_subtitle),
+                    checked = settings.organizeDownloadsByCategory,
+                    onToggle = { onSetOrganizeDownloadsByCategory(!settings.organizeDownloadsByCategory) },
+                    accentColor = EmeraldSafe,
+                )
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Multi-Part Threads",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary,
+                    )
+                    Text(
+                        text = if (isAbdmInstalled) "ABDM Detected" else "ABDM Not Installed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isAbdmInstalled) EmeraldSafe else TextMuted,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(2, 4, 8).forEach { count ->
+                        TvActionPill(
+                            label = "$count Parts",
+                            selected = settings.downloadThreadCount == count,
+                            onClick = { onSetDownloadThreadCount(count) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_threads_$count"),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Download Handler",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DownloadHandlerMode.entries.forEach { mode ->
+                        TvActionPill(
+                            label = when (mode) {
+                                DownloadHandlerMode.ASK -> "Ask"
+                                DownloadHandlerMode.BUILTIN -> "Turbo"
+                                DownloadHandlerMode.ABDM -> "ABDM"
+                            },
+                            selected = settings.downloadHandlerMode == mode,
+                            onClick = { onSetDownloadHandlerMode(mode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_dl_handler_${mode.name.lowercase()}"),
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_delete_behavior_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TvActionPill(
+                        label = stringResource(R.string.delete_behavior_ask),
+                        selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.ASK,
+                        onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.ASK) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_delete_ask"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.delete_behavior_history),
+                        selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.HISTORY_ONLY,
+                        onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.HISTORY_ONLY) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_delete_history"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.delete_behavior_permanent),
+                        selected = settings.downloadDeleteBehavior == DownloadDeleteBehavior.PERMANENT,
+                        focusColor = CrimsonAlert,
+                        onClick = { onSetDownloadDeleteBehavior(DownloadDeleteBehavior.PERMANENT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_delete_permanent"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDropdownGroup(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    accentColor: Color = EmberOrange,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TvFocusableSurface(
+            onClick = onToggle,
+            selected = expanded,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = ElevatedSlate.copy(alpha = 0.84f),
+            focusedContainerColor = accentColor.copy(alpha = 0.22f),
+            focusBorderColor = accentColor,
+            focusedScale = 1.02f,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+        ) { isFocused ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(
+                            color = if (expanded || isFocused) accentColor.copy(alpha = 0.22f) else ObsidianMidnight.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isFocused) Color.White else accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isFocused) Color.White.copy(alpha = 0.82f) else TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = if (isFocused) Color.White else if (expanded) accentColor else TextSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ObsidianMidnight.copy(alpha = 0.56f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("settings_open_remote_guide_btn"),
-            )
+                    .testTag("${testTag}_body"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    content()
+                }
+            }
         }
     }
 }

@@ -150,4 +150,9 @@
     <string name="settings_ui_scale_subtitle">Scale down the toolbar, home screen, and menus from 30% to 100%</string>
     <string name="settings_search_engine_title">Default Search Engine</string>
     <string name="panel_history_storage_title">History &amp; Cache</string>
+    <string name="settings_group_display">Display &amp; Interface</string>
+    <string name="settings_group_toolbar">Toolbar &amp; Controls</string>
+    <string name="settings_group_navigation">Navigation &amp; Remote</string>
+    <string name="settings_group_privacy">Search &amp; Privacy</string>
+    <string name="settings_group_downloads">Download Manager</string>
 </resources>

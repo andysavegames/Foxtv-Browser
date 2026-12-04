@@ -110,10 +110,11 @@ fun HomeSpeedDialScreen(
     onNewPrivateTab: () -> Unit,
     onAddShortcut: () -> Unit,
     onOpenPanel: (BrowserPanel) -> Unit,
+    homeFocusRequester: FocusRequester = remember { FocusRequester() },
     modifier: Modifier = Modifier,
 ) {
     val accentColor = if (isPrivate) AuroraViolet else EmberOrange
-    val heroSearchRequester = remember { FocusRequester() }
+    val heroSearchRequester = homeFocusRequester
 
     LaunchedEffect(Unit) {
         runCatching { heroSearchRequester.requestFocus() }

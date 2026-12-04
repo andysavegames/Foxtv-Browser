@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -61,6 +62,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -118,14 +120,36 @@ fun BrowserTopBar(
     onToggleBookmark: () -> Unit,
     onOpenPanel: (BrowserPanel) -> Unit,
     onMoveFocusToWeb: () -> Unit,
+    onMoveFocusToHome: () -> Unit = {},
     onToolbarFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
     val accentColor = if (activeTab.isPrivate) AuroraViolet else EmberOrange
     val surfaceBg = if (activeTab.isPrivate) {
         AuroraVioletDeep.copy(alpha = 0.85f)
     } else {
         MidnightSlate.copy(alpha = 0.96f)
+    }
+
+    val bottomRowDownModifier = Modifier.onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.key == Key.DirectionDown &&
+            keyEvent.type == KeyEventType.KeyDown &&
+            !isEditingAddress
+        ) {
+            if (!activeTab.isHome) {
+                onMoveFocusToWeb()
+                true
+            } else {
+                val movedNaturally = focusManager.moveFocus(FocusDirection.Down)
+                if (!movedNaturally) {
+                    onMoveFocusToHome()
+                }
+                true
+            }
+        } else {
+            false
+        }
     }
 
     Surface(
@@ -151,7 +175,9 @@ fun BrowserTopBar(
                 if (isWideTvLayout) {
                     // Single-row 10-foot Android TV / Tablet top chrome
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(bottomRowDownModifier),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -355,7 +381,9 @@ fun BrowserTopBar(
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(bottomRowDownModifier),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,9 +50,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -409,6 +412,7 @@ private fun KeyActionSlotButton(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun RemoteActionPickerDialog(
     target: RemoteKeyEditTarget,
@@ -442,6 +446,8 @@ fun RemoteActionPickerDialog(
                 .widthIn(min = 310.dp, max = 520.dp)
                 .heightIn(max = 580.dp)
                 .fillMaxWidth()
+                .focusGroup()
+                .focusProperties { exit = { FocusRequester.Cancel } }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -547,6 +553,7 @@ fun RemoteActionPickerDialog(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun RemoteKeyCaptureDialog(
     onCancel: () -> Unit,
@@ -585,6 +592,8 @@ fun RemoteKeyCaptureDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(min = 300.dp, max = 480.dp)
                 .fillMaxWidth()
+                .focusGroup()
+                .focusProperties { exit = { FocusRequester.Cancel } }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

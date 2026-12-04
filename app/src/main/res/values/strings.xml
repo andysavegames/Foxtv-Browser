@@ -146,4 +146,8 @@
     <string name="remote_press_slot">Press</string>
     <string name="remote_hold_slot">Hold</string>
     <string name="remote_back_safety_note">Back always closes menus &amp; dialogs; custom Back shortcuts activate while browsing webpages.</string>
+    <string name="settings_ui_scale_title">Browser UI Size</string>
+    <string name="settings_ui_scale_subtitle">Scale down the toolbar, home screen, and menus from 30% to 100%</string>
+    <string name="settings_search_engine_title">Default Search Engine</string>
+    <string name="panel_history_storage_title">History &amp; Cache</string>
 </resources>

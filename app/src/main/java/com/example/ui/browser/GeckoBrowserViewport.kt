@@ -4,6 +4,9 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -48,6 +51,7 @@ import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.PendingDownloadRequest
 import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.WebCommand
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
@@ -66,13 +70,16 @@ fun GeckoBrowserViewport(
     remoteNavMode: RemoteNavMode,
     cursorXFraction: Float,
     cursorYFraction: Float,
-    isWebFocused: Boolean,
+    isToolbarFocused: Boolean,
+    isOverlayActive: Boolean,
+    hasSeenWebHint: Boolean,
     isFullscreenVideo: Boolean,
     maxLiveTabs: Int,
     memoryTrimEvents: StateFlow<Int>,
     webFocusRequester: FocusRequester,
     webCommands: SharedFlow<WebCommand>,
     onWebFocusChanged: (Boolean) -> Unit,
+    onMarkWebHintSeen: () -> Unit,
     onMoveCursor: (dxSign: Int, dySign: Int, repeatBoost: Float) -> Boolean,
     onCursorClick: () -> Unit,
     onScrollWeb: (dy: Int) -> Unit,
@@ -101,6 +108,9 @@ fun GeckoBrowserViewport(
     val latestTrackerShield by rememberUpdatedState(trackerShieldEnabled)
     val latestActiveTab by rememberUpdatedState(activeTab)
     val latestNavMode by rememberUpdatedState(remoteNavMode)
+    val latestIsOverlayActive by rememberUpdatedState(isOverlayActive)
+    val latestIsToolbarFocused by rememberUpdatedState(isToolbarFocused)
+    val latestIsFullscreenVideo by rememberUpdatedState(isFullscreenVideo)
 
     val sessionPool = remember(geckoRuntime, maxLiveTabs) {
         GeckoSessionPool(
@@ -250,56 +260,81 @@ fun GeckoBrowserViewport(
 
     val focusBorderColor = if (activeTab.isPrivate) AuroraViolet else EmberOrange
 
+    fun handleDirectionalDpad(keyCode: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastDpadTimeMs < 210L) {
+            repeatStreak = (repeatStreak + 1).coerceAtMost(8L)
+        } else {
+            repeatStreak = 0L
+        }
+        lastDpadTimeMs = now
+        val boost = 1f + (repeatStreak * 0.22f)
+
+        if (latestNavMode == RemoteNavMode.CURSOR) {
+            val hitTopEdge = when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> onMoveCursor(0, -1, boost)
+                KeyEvent.KEYCODE_DPAD_DOWN -> onMoveCursor(0, 1, boost)
+                KeyEvent.KEYCODE_DPAD_LEFT -> onMoveCursor(-1, 0, boost)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> onMoveCursor(1, 0, boost)
+                else -> false
+            }
+            if (hitTopEdge && !latestIsFullscreenVideo) {
+                onRequestToolbarFocus()
+            }
+        } else {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> onScrollWeb((-280 * boost).toInt())
+                KeyEvent.KEYCODE_DPAD_DOWN -> onScrollWeb((280 * boost).toInt())
+                KeyEvent.KEYCODE_DPAD_RIGHT -> onFocusNextLink()
+                KeyEvent.KEYCODE_DPAD_LEFT -> onFocusPrevLink()
+                else -> Unit
+            }
+        }
+        return true
+    }
+
+    val showVirtualCursor = !activeTab.isHome &&
+        remoteNavMode == RemoteNavMode.CURSOR &&
+        !isToolbarFocused &&
+        !isOverlayActive &&
+        !isFullscreenVideo
+
+    val showFirstTimeHint = !activeTab.isHome &&
+        !isFullscreenVideo &&
+        !isOverlayActive &&
+        !hasSeenWebHint
+
+    LaunchedEffect(showFirstTimeHint) {
+        if (showFirstTimeHint) {
+            delay(6000L)
+            onMarkWebHintSeen()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("web_browser_viewport")
             .focusRequester(webFocusRequester)
-            .onFocusChanged { onWebFocusChanged(it.isFocused) }
-            .focusable(enabled = !activeTab.isHome)
+            .onFocusChanged { onWebFocusChanged(it.hasFocus) }
+            .focusable(enabled = !activeTab.isHome && !isOverlayActive)
             .onPreviewKeyEvent { keyEvent ->
-                if (latestActiveTab.isHome) return@onPreviewKeyEvent false
+                if (latestActiveTab.isHome || latestIsOverlayActive) return@onPreviewKeyEvent false
 
                 val key = keyEvent.key
-                val isDpadDir = key == Key.DirectionUp ||
-                    key == Key.DirectionDown ||
-                    key == Key.DirectionLeft ||
-                    key == Key.DirectionRight
+                val dpadKeyCode = when (key) {
+                    Key.DirectionUp -> KeyEvent.KEYCODE_DPAD_UP
+                    Key.DirectionDown -> KeyEvent.KEYCODE_DPAD_DOWN
+                    Key.DirectionLeft -> KeyEvent.KEYCODE_DPAD_LEFT
+                    Key.DirectionRight -> KeyEvent.KEYCODE_DPAD_RIGHT
+                    else -> null
+                }
                 val isSelect = key == Key.DirectionCenter ||
                     key == Key.Enter ||
                     key == Key.NumPadEnter
 
-                if (isDpadDir && keyEvent.type == KeyEventType.KeyDown) {
-                    val now = SystemClock.uptimeMillis()
-                    if (now - lastDpadTimeMs < 210L) {
-                        repeatStreak = (repeatStreak + 1).coerceAtMost(8L)
-                    } else {
-                        repeatStreak = 0L
-                    }
-                    lastDpadTimeMs = now
-                    val boost = 1f + (repeatStreak * 0.22f)
-
-                    if (latestNavMode == RemoteNavMode.CURSOR) {
-                        val hitTopEdge = when (key) {
-                            Key.DirectionUp -> onMoveCursor(0, -1, boost)
-                            Key.DirectionDown -> onMoveCursor(0, 1, boost)
-                            Key.DirectionLeft -> onMoveCursor(-1, 0, boost)
-                            Key.DirectionRight -> onMoveCursor(1, 0, boost)
-                            else -> false
-                        }
-                        if (hitTopEdge && !isFullscreenVideo) {
-                            onRequestToolbarFocus()
-                        }
-                    } else {
-                        when (key) {
-                            Key.DirectionUp -> onScrollWeb((-280 * boost).toInt())
-                            Key.DirectionDown -> onScrollWeb((280 * boost).toInt())
-                            Key.DirectionRight -> onFocusNextLink()
-                            Key.DirectionLeft -> onFocusPrevLink()
-                            else -> Unit
-                        }
-                    }
-                    return@onPreviewKeyEvent true
+                if (dpadKeyCode != null && keyEvent.type == KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent handleDirectionalDpad(dpadKeyCode)
                 }
 
                 if (isSelect) {
@@ -328,6 +363,35 @@ fun GeckoBrowserViewport(
                     isFocusable = false
                     isFocusableInTouchMode = true
                     coverUntilFirstPaint(android.graphics.Color.parseColor("#0E0F1A"))
+                    // Reclaim TV remote D-pad control if a CAPTCHA iframe or element grabs native focus
+                    setOnKeyListener { _, keyCode, event ->
+                        if (latestActiveTab.isHome || latestIsOverlayActive || latestIsToolbarFocused) {
+                            return@setOnKeyListener false
+                        }
+                        val isDpadDir = keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                        val isSelect = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            keyCode == KeyEvent.KEYCODE_ENTER ||
+                            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+                        if (isDpadDir) {
+                            if (event.action == KeyEvent.ACTION_DOWN) {
+                                runCatching { webFocusRequester.requestFocus() }
+                                handleDirectionalDpad(keyCode)
+                            }
+                            return@setOnKeyListener true
+                        }
+                        if (isSelect && latestNavMode == RemoteNavMode.CURSOR) {
+                            if (event.action == KeyEvent.ACTION_UP) {
+                                runCatching { webFocusRequester.requestFocus() }
+                                onCursorClick()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        false
+                    }
                     geckoViewRef = this
                 }
             },
@@ -356,25 +420,30 @@ fun GeckoBrowserViewport(
             },
         )
 
-        // Glowing Virtual TV Cursor Overlay (shown in Virtual Cursor mode on active webpages)
+        // Glowing Virtual TV Cursor Overlay (resilient across CAPTCHAs and native view focus shifts)
         VirtualCursorOverlay(
             xFraction = cursorXFraction,
             yFraction = cursorYFraction,
-            visible = !activeTab.isHome && remoteNavMode == RemoteNavMode.CURSOR && isWebFocused,
+            visible = showVirtualCursor,
             isPrivate = activeTab.isPrivate,
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Subtle focus HUD strip when TV remote controls the webpage
-        if (!activeTab.isHome && isWebFocused && !isFullscreenVideo) {
+        // One-time bottom remote tip shown once on the user's first webpage visit, then hidden forever
+        AnimatedVisibility(
+            visible = showFirstTimeHint,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+        ) {
             Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
                 shape = RoundedCornerShape(50),
                 color = MidnightSlate.copy(alpha = 0.86f),
                 border = BorderStroke(1.dp, focusBorderColor.copy(alpha = 0.65f)),
                 shadowElevation = 6.dp,
+                modifier = Modifier.testTag("first_time_web_hint_bar"),
             ) {
                 Text(
                     text = stringResource(

@@ -38,16 +38,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,10 +58,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -70,7 +74,6 @@ import com.example.ui.theme.MidnightSlate
 import com.example.ui.theme.ObsidianMidnight
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
-import com.example.ui.tv.OnScreenRemotePad
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvIconButton
 import com.example.remote.RemoteAction
@@ -79,11 +82,11 @@ import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserUiEvent
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.DownloadPopupState
-import com.example.viewmodel.RemoteNavMode
 import com.example.voice.VoiceSearchController
 import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BrowserScreen(
     geckoRuntime: GeckoRuntime,
@@ -98,9 +101,19 @@ fun BrowserScreen(
     val activeTab = state.activeTab
 
     val context = LocalContext.current
+    val baseDensity = LocalDensity.current
+    val uiScale = (state.settings.uiScalePercent / 100f).coerceIn(0.30f, 1.00f)
+    val scaledDensity = remember(baseDensity, uiScale) {
+        Density(
+            density = baseDensity.density * uiScale,
+            fontScale = baseDensity.fontScale,
+        )
+    }
+
     val toolbarFocusRequester = remember { FocusRequester() }
     val webFocusRequester = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    var isToolbarFocused by remember { mutableStateOf(false) }
+    var pendingToolbarFocus by remember { mutableStateOf(false) }
 
     // TV Remote & Device Microphone Voice Search controller + permission flow
     val voiceController = remember(context) { VoiceSearchController(context) }
@@ -186,7 +199,10 @@ fun BrowserScreen(
         viewModel.uiEvents.collect { event ->
             when (event) {
                 BrowserUiEvent.TriggerVoiceSearch -> triggerVoiceSearch()
-                BrowserUiEvent.FocusAddressBar -> runCatching { toolbarFocusRequester.requestFocus() }
+                BrowserUiEvent.FocusAddressBar -> {
+                    viewModel.revealToolbar()
+                    pendingToolbarFocus = true
+                }
             }
         }
     }
@@ -267,6 +283,36 @@ fun BrowserScreen(
         }
     }
 
+    val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE ||
+        state.showAddShortcutDialog ||
+        state.pendingDownload != null ||
+        state.pendingDeleteDownload != null ||
+        state.pendingExtensionPrompt != null ||
+        state.isCapturingRemoteKey ||
+        state.editingRemoteKeySlot != null ||
+        voiceState.isActive
+    val isOverlayActive = isBackgroundBlocked || state.isEditingAddress
+
+    val hideToolbar = state.isFullscreenVideo ||
+        (state.isToolbarHidden &&
+            !activeTab.isHome &&
+            !state.isEditingAddress &&
+            state.activePanel == BrowserPanel.NONE)
+
+    LaunchedEffect(hideToolbar) {
+        if (hideToolbar) {
+            isToolbarFocused = false
+        }
+    }
+
+    LaunchedEffect(hideToolbar, pendingToolbarFocus) {
+        if (!hideToolbar && pendingToolbarFocus) {
+            pendingToolbarFocus = false
+            runCatching { toolbarFocusRequester.requestFocus() }
+        }
+    }
+
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -284,7 +330,9 @@ fun BrowserScreen(
                     }
                     Key.Search -> {
                         viewModel.closePanel()
+                        viewModel.revealToolbar()
                         viewModel.setEditingAddress(true)
+                        pendingToolbarFocus = true
                         true
                     }
                     Key.VoiceAssist, Key.Assist -> {
@@ -311,14 +359,16 @@ fun BrowserScreen(
                 }
             },
     ) {
-        val hideToolbar = state.isFullscreenVideo ||
-            (state.settings.autoHideToolbar &&
-                state.isToolbarHidden &&
-                !activeTab.isHome &&
-                !state.isEditingAddress &&
-                state.activePanel == BrowserPanel.NONE)
-
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties {
+                    canFocus = !isBackgroundBlocked
+                    enter = {
+                        if (isBackgroundBlocked) FocusRequester.Cancel else FocusRequester.Default
+                    }
+                },
+        ) {
             if (!hideToolbar) {
                 BrowserTopBar(
                     activeTab = activeTab,
@@ -331,14 +381,12 @@ fun BrowserScreen(
                     desktopMode = state.settings.desktopMode,
                     remoteNavMode = state.settings.remoteNavMode,
                     trackerShieldEnabled = state.settings.trackerShieldEnabled,
-                    showRemotePad = state.showRemotePad,
                     showNavModeButton = state.settings.showToolbarNavMode,
                     showDesktopModeButton = state.settings.showToolbarDesktopMode,
                     showBookmarkButton = state.settings.showToolbarBookmark,
                     showDownloadsButton = state.settings.showToolbarDownloads,
                     showExtensionsButton = state.settings.showToolbarExtensions,
                     showTabsButton = state.settings.showToolbarTabs,
-                    showRemotePadButton = state.settings.showToolbarRemotePad,
                     toolbarFocusRequester = toolbarFocusRequester,
                     onAddressInputChange = viewModel::updateAddressInput,
                     onStartEditingAddress = { viewModel.setEditingAddress(true) },
@@ -353,7 +401,7 @@ fun BrowserScreen(
                     onToggleMode = viewModel::toggleRemoteNavMode,
                     onToggleBookmark = viewModel::toggleBookmarkForCurrentPage,
                     onOpenPanel = viewModel::openPanel,
-                    onToggleRemotePad = viewModel::toggleRemotePad,
+                    onToolbarFocusChanged = { isToolbarFocused = it },
                     onMoveFocusToWeb = {
                         runCatching { webFocusRequester.requestFocus() }
                     },
@@ -377,13 +425,16 @@ fun BrowserScreen(
                     remoteNavMode = state.settings.remoteNavMode,
                     cursorXFraction = state.cursorXFraction,
                     cursorYFraction = state.cursorYFraction,
-                    isWebFocused = state.isWebFocused,
+                    isToolbarFocused = isToolbarFocused,
+                    isOverlayActive = isOverlayActive,
+                    hasSeenWebHint = state.settings.hasSeenWebHint,
                     isFullscreenVideo = state.isFullscreenVideo,
                     maxLiveTabs = memoryProfile.maxLiveTabs,
                     memoryTrimEvents = memoryTrimEvents,
                     webFocusRequester = webFocusRequester,
                     webCommands = viewModel.webCommands,
                     onWebFocusChanged = viewModel::setWebFocused,
+                    onMarkWebHintSeen = viewModel::markWebHintSeen,
                     onMoveCursor = viewModel::moveCursor,
                     onCursorClick = viewModel::triggerCursorClick,
                     onScrollWeb = viewModel::scrollWeb,
@@ -391,7 +442,8 @@ fun BrowserScreen(
                     onFocusPrevLink = viewModel::focusPrevWebLink,
                     onClickFocusedLink = viewModel::clickFocusedWebLink,
                     onRequestToolbarFocus = {
-                        runCatching { toolbarFocusRequester.requestFocus() }
+                        viewModel.revealToolbar()
+                        pendingToolbarFocus = true
                     },
                     onPageStarted = viewModel::onPageStarted,
                     onPageStopped = viewModel::onPageStopped,
@@ -416,14 +468,14 @@ fun BrowserScreen(
                     onScrollDirection = viewModel::onWebScrollDirection,
                 )
 
-                // Slim top reveal pill whenever Auto-Hide Toolbar is active and toolbar is hidden
+                // Slim top reveal pill whenever toolbar is hidden on a webpage
                 if (hideToolbar && !state.isFullscreenVideo) {
                     TvActionPill(
                         label = stringResource(R.string.toolbar_show_banner),
                         icon = Icons.Rounded.KeyboardArrowDown,
                         onClick = {
                             viewModel.revealToolbar()
-                            runCatching { toolbarFocusRequester.requestFocus() }
+                            pendingToolbarFocus = true
                         },
                         containerColor = MidnightSlate.copy(alpha = 0.88f),
                         focusColor = EmberOrange,
@@ -455,90 +507,6 @@ fun BrowserScreen(
             }
         }
 
-        // Collapsible floating On-Screen Remote Pad for phone/emulator TV testing
-        AnimatedVisibility(
-            visible = state.showRemotePad && !state.isFullscreenVideo,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 52.dp),
-        ) {
-            OnScreenRemotePad(
-                navMode = state.settings.remoteNavMode,
-                onUp = {
-                    if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE) {
-                        viewModel.setWebFocused(true)
-                        if (state.settings.remoteNavMode == RemoteNavMode.CURSOR) {
-                            val hitTop = viewModel.moveCursor(0, -1, 1.4f)
-                            if (hitTop) runCatching { toolbarFocusRequester.requestFocus() }
-                        } else {
-                            viewModel.scrollWeb(-320)
-                        }
-                    } else {
-                        focusManager.moveFocus(FocusDirection.Up)
-                    }
-                },
-                onDown = {
-                    if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE) {
-                        viewModel.setWebFocused(true)
-                        if (state.settings.remoteNavMode == RemoteNavMode.CURSOR) {
-                            viewModel.moveCursor(0, 1, 1.4f)
-                        } else {
-                            viewModel.scrollWeb(320)
-                        }
-                    } else {
-                        focusManager.moveFocus(FocusDirection.Down)
-                    }
-                },
-                onLeft = {
-                    if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE) {
-                        viewModel.setWebFocused(true)
-                        if (state.settings.remoteNavMode == RemoteNavMode.CURSOR) {
-                            viewModel.moveCursor(-1, 0, 1.4f)
-                        } else {
-                            viewModel.focusPrevWebLink()
-                        }
-                    } else {
-                        focusManager.moveFocus(FocusDirection.Left)
-                    }
-                },
-                onRight = {
-                    if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE) {
-                        viewModel.setWebFocused(true)
-                        if (state.settings.remoteNavMode == RemoteNavMode.CURSOR) {
-                            viewModel.moveCursor(1, 0, 1.4f)
-                        } else {
-                            viewModel.focusNextWebLink()
-                        }
-                    } else {
-                        focusManager.moveFocus(FocusDirection.Right)
-                    }
-                },
-                onCenter = {
-                    if (!activeTab.isHome && state.activePanel == BrowserPanel.NONE) {
-                        if (state.settings.remoteNavMode == RemoteNavMode.CURSOR) {
-                            viewModel.triggerCursorClick()
-                        } else {
-                            viewModel.clickFocusedWebLink()
-                        }
-                    } else {
-                        viewModel.setEditingAddress(true)
-                    }
-                },
-                onBack = {
-                    if (state.activePanel != BrowserPanel.NONE) {
-                        viewModel.closePanel()
-                    } else if (!activeTab.isHome) {
-                        viewModel.goBack()
-                    }
-                },
-                onMenu = { viewModel.openPanel(BrowserPanel.SETTINGS) },
-                onToggleMode = viewModel::toggleRemoteNavMode,
-                onClose = viewModel::toggleRemotePad,
-            )
-        }
-
         // Slide-out TV Drawer (Downloads, Customize Home, Extensions, Tabs, Bookmarks, History, Settings)
         BrowserDrawerOverlay(
             panel = state.activePanel,
@@ -555,7 +523,6 @@ fun BrowserScreen(
             extensionError = state.extensionError,
             cacheSizeBytes = state.cacheSizeBytes,
             isClearingStorage = state.isClearingStorage,
-            showRemotePad = state.showRemotePad,
             customCapturedKeyCodes = state.customCapturedKeyCodes,
             onClose = {
                 viewModel.closePanel()
@@ -608,6 +575,8 @@ fun BrowserScreen(
             onSetDesktopMode = viewModel::setDesktopMode,
             onSetTrackerShield = viewModel::setTrackerShield,
             onAdjustZoom = viewModel::adjustTextZoom,
+            onSetUiScalePercent = viewModel::setUiScalePercent,
+            onAdjustUiScale = viewModel::adjustUiScale,
             onSetScreenOrientation = viewModel::setScreenOrientationMode,
             onSetAutoHideToolbar = viewModel::setAutoHideToolbar,
             onSetShowToolbarNavMode = viewModel::setShowToolbarNavMode,
@@ -616,11 +585,9 @@ fun BrowserScreen(
             onSetShowToolbarDownloads = viewModel::setShowToolbarDownloads,
             onSetShowToolbarExtensions = viewModel::setShowToolbarExtensions,
             onSetShowToolbarTabs = viewModel::setShowToolbarTabs,
-            onSetShowToolbarRemotePad = viewModel::setShowToolbarRemotePad,
             onClearCacheOnly = viewModel::clearBrowserCacheOnly,
             onClearCookiesOnly = viewModel::clearBrowserCookiesOnly,
             onClearCacheAndCookies = viewModel::clearCacheAndCookies,
-            onToggleRemotePad = viewModel::toggleRemotePad,
             onStartCaptureRemoteKey = viewModel::startCapturingRemoteKey,
             onEditRemoteKeySlot = viewModel::openRemoteActionPicker,
             onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
@@ -701,9 +668,15 @@ fun BrowserScreen(
             onCancel = { voiceController.cancel() },
         )
 
-        // Floating status pill toast
+        // Visual HUD feedback overlay confirming remapped TV remote shortcuts
+        RemoteShortcutFeedbackOverlay(
+            feedback = state.remoteShortcutFeedback,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // Floating status pill toast (suppressed while remote shortcut HUD is visible to avoid overlap)
         AnimatedVisibility(
-            visible = state.statusBanner != null,
+            visible = state.statusBanner != null && state.remoteShortcutFeedback == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -747,6 +720,7 @@ fun BrowserScreen(
                 )
             }
         }
+    }
     }
 }
 

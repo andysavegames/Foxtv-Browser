@@ -5,6 +5,7 @@ import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.gecko.ExtensionInstallPrompt
 import com.example.gecko.InstalledExtensionUi
+import com.example.remote.RemoteAction
 import com.example.remote.RemotePressType
 import java.util.UUID
 
@@ -129,6 +130,14 @@ data class RemoteKeyEditTarget(
     val pressType: RemotePressType,
 )
 
+data class RemoteShortcutFeedback(
+    val action: RemoteAction,
+    val message: String,
+    val keyLabel: String,
+    val isLongPress: Boolean,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 sealed interface BrowserUiEvent {
     data object TriggerVoiceSearch : BrowserUiEvent
     data object FocusAddressBar : BrowserUiEvent
@@ -172,7 +181,6 @@ data class BrowserUiState(
     val cursorXFraction: Float = 0.5f,
     val cursorYFraction: Float = 0.45f,
     val isWebFocused: Boolean = false,
-    val showRemotePad: Boolean = false,
     val statusBanner: String? = null,
     val downloadPopup: DownloadPopupState? = null,
     val cacheSizeBytes: Long = 0L,
@@ -180,6 +188,7 @@ data class BrowserUiState(
     val isCapturingRemoteKey: Boolean = false,
     val editingRemoteKeySlot: RemoteKeyEditTarget? = null,
     val customCapturedKeyCodes: List<Int> = emptyList(),
+    val remoteShortcutFeedback: RemoteShortcutFeedback? = null,
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()

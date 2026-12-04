@@ -47,7 +47,6 @@ enum class RemoteAction(
     SCROLL_TOP("Scroll to Top", RemoteActionCategory.CONTROLS),
     ZOOM_IN("Zoom In", RemoteActionCategory.CONTROLS),
     ZOOM_OUT("Zoom Out", RemoteActionCategory.CONTROLS),
-    TOGGLE_REMOTE_PAD("Toggle On-Screen Pad", RemoteActionCategory.CONTROLS),
     CYCLE_ORIENTATION("Cycle Orientation", RemoteActionCategory.CONTROLS),
 }
 

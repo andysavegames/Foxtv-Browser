@@ -248,6 +248,7 @@ class GeckoSessionPool(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrls[tabId] = url
+                lastScrollY[tabId] = 0
                 callbacks.onPageStart(tabId, url)
             }
 

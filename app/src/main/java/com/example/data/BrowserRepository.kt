@@ -150,7 +150,8 @@ class BrowserRepository(
     suspend fun setShowToolbarDownloads(show: Boolean) = preferences.setShowToolbarDownloads(show)
     suspend fun setShowToolbarExtensions(show: Boolean) = preferences.setShowToolbarExtensions(show)
     suspend fun setShowToolbarTabs(show: Boolean) = preferences.setShowToolbarTabs(show)
-    suspend fun setShowToolbarRemotePad(show: Boolean) = preferences.setShowToolbarRemotePad(show)
+    suspend fun setUiScalePercent(percent: Int) = preferences.setUiScalePercent(percent)
+    suspend fun setHasSeenWebHint(seen: Boolean) = preferences.setHasSeenWebHint(seen)
     suspend fun setRemoteKeyBindings(bindings: Map<Int, RemoteKeyBinding>) =
         preferences.setRemoteKeyBindings(bindings)
 

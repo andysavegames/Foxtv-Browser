@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
@@ -54,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -97,14 +97,12 @@ fun BrowserTopBar(
     desktopMode: Boolean,
     remoteNavMode: RemoteNavMode,
     trackerShieldEnabled: Boolean,
-    showRemotePad: Boolean,
     showNavModeButton: Boolean,
     showDesktopModeButton: Boolean,
     showBookmarkButton: Boolean,
     showDownloadsButton: Boolean,
     showExtensionsButton: Boolean,
     showTabsButton: Boolean,
-    showRemotePadButton: Boolean,
     toolbarFocusRequester: FocusRequester,
     onAddressInputChange: (String) -> Unit,
     onStartEditingAddress: () -> Unit,
@@ -119,8 +117,8 @@ fun BrowserTopBar(
     onToggleMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenPanel: (BrowserPanel) -> Unit,
-    onToggleRemotePad: () -> Unit,
     onMoveFocusToWeb: () -> Unit,
+    onToolbarFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val accentColor = if (activeTab.isPrivate) AuroraViolet else EmberOrange
@@ -133,6 +131,7 @@ fun BrowserTopBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { onToolbarFocusChanged(it.hasFocus) }
             .testTag("browser_top_bar"),
         color = surfaceBg,
         shadowElevation = 8.dp,
@@ -202,7 +201,6 @@ fun BrowserTopBar(
                             onStartEditing = onStartEditingAddress,
                             onCancelEditing = onCancelEditingAddress,
                             onSubmit = onSubmitAddress,
-                            onVoiceSearch = onVoiceSearch,
                             onMoveDownToWeb = onMoveFocusToWeb,
                             modifier = Modifier.weight(1f),
                         )
@@ -289,17 +287,6 @@ fun BrowserTopBar(
                             )
                         }
 
-                        if (showRemotePadButton) {
-                            TvIconButton(
-                                icon = Icons.Rounded.Gamepad,
-                                contentDescription = stringResource(R.string.nav_remote_pad),
-                                onClick = onToggleRemotePad,
-                                active = showRemotePad,
-                                focusColor = accentColor,
-                                modifier = Modifier.testTag("nav_remote_pad_button"),
-                            )
-                        }
-
                         TvIconButton(
                             icon = Icons.Rounded.Menu,
                             contentDescription = stringResource(R.string.nav_menu),
@@ -330,7 +317,6 @@ fun BrowserTopBar(
                                 onStartEditing = onStartEditingAddress,
                                 onCancelEditing = onCancelEditingAddress,
                                 onSubmit = onSubmitAddress,
-                                onVoiceSearch = onVoiceSearch,
                                 onMoveDownToWeb = onMoveFocusToWeb,
                                 modifier = Modifier.weight(1f),
                             )
@@ -449,16 +435,6 @@ fun BrowserTopBar(
                                     modifier = Modifier.testTag("nav_bookmark_button"),
                                 )
                             }
-                            if (showRemotePadButton) {
-                                TvIconButton(
-                                    icon = Icons.Rounded.Gamepad,
-                                    contentDescription = stringResource(R.string.nav_remote_pad),
-                                    onClick = onToggleRemotePad,
-                                    active = showRemotePad,
-                                    focusColor = accentColor,
-                                    modifier = Modifier.testTag("nav_remote_pad_button"),
-                                )
-                            }
                         }
                     }
                 }
@@ -505,7 +481,6 @@ private fun AddressBarField(
     onStartEditing: () -> Unit,
     onCancelEditing: () -> Unit,
     onSubmit: (String) -> Unit,
-    onVoiceSearch: () -> Unit,
     onMoveDownToWeb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -606,17 +581,6 @@ private fun AddressBarField(
                         focusColor = accentColor,
                     )
                 }
-                TvIconButton(
-                    icon = Icons.Rounded.Mic,
-                    contentDescription = stringResource(R.string.nav_voice_search),
-                    onClick = {
-                        keyboardController?.hide()
-                        onVoiceSearch()
-                    },
-                    size = 36.dp,
-                    focusColor = accentColor,
-                    modifier = Modifier.testTag("address_edit_voice_button"),
-                )
             }
         }
     } else {

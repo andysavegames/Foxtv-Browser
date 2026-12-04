@@ -48,13 +48,14 @@ data class BrowserSettings(
     // Display & Toolbar Preferences
     val screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
     val autoHideToolbar: Boolean = false,
+    val uiScalePercent: Int = 100,
+    val hasSeenWebHint: Boolean = false,
     val showToolbarNavMode: Boolean = true,
     val showToolbarDesktopMode: Boolean = true,
     val showToolbarBookmark: Boolean = true,
     val showToolbarDownloads: Boolean = true,
     val showToolbarExtensions: Boolean = true,
     val showToolbarTabs: Boolean = true,
-    val showToolbarRemotePad: Boolean = true,
     // Custom TV Remote Button Remappings (keyCode -> Press / Press & Hold)
     val remoteKeyBindings: Map<Int, RemoteKeyBinding> = emptyMap(),
 )
@@ -83,13 +84,14 @@ class BrowserPreferences(private val context: Context) {
         val ORGANIZE_DOWNLOADS_BY_CATEGORY = booleanPreferencesKey("organize_downloads_by_category")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
         val AUTO_HIDE_TOOLBAR = booleanPreferencesKey("auto_hide_toolbar")
+        val UI_SCALE_PERCENT = intPreferencesKey("ui_scale_percent")
+        val HAS_SEEN_WEB_HINT = booleanPreferencesKey("has_seen_web_hint")
         val SHOW_TOOLBAR_NAV_MODE = booleanPreferencesKey("show_toolbar_nav_mode")
         val SHOW_TOOLBAR_DESKTOP_MODE = booleanPreferencesKey("show_toolbar_desktop_mode")
         val SHOW_TOOLBAR_BOOKMARK = booleanPreferencesKey("show_toolbar_bookmark")
         val SHOW_TOOLBAR_DOWNLOADS = booleanPreferencesKey("show_toolbar_downloads")
         val SHOW_TOOLBAR_EXTENSIONS = booleanPreferencesKey("show_toolbar_extensions")
         val SHOW_TOOLBAR_TABS = booleanPreferencesKey("show_toolbar_tabs")
-        val SHOW_TOOLBAR_REMOTE_PAD = booleanPreferencesKey("show_toolbar_remote_pad")
         val REMOTE_KEY_BINDINGS = stringPreferencesKey("remote_key_bindings")
     }
 
@@ -135,13 +137,14 @@ class BrowserPreferences(private val context: Context) {
                 ?.let { runCatching { ScreenOrientationMode.valueOf(it) }.getOrNull() }
                 ?: ScreenOrientationMode.AUTO,
             autoHideToolbar = prefs[Keys.AUTO_HIDE_TOOLBAR] ?: false,
+            uiScalePercent = (prefs[Keys.UI_SCALE_PERCENT] ?: 100).coerceIn(30, 100),
+            hasSeenWebHint = prefs[Keys.HAS_SEEN_WEB_HINT] ?: false,
             showToolbarNavMode = prefs[Keys.SHOW_TOOLBAR_NAV_MODE] ?: true,
             showToolbarDesktopMode = prefs[Keys.SHOW_TOOLBAR_DESKTOP_MODE] ?: true,
             showToolbarBookmark = prefs[Keys.SHOW_TOOLBAR_BOOKMARK] ?: true,
             showToolbarDownloads = prefs[Keys.SHOW_TOOLBAR_DOWNLOADS] ?: true,
             showToolbarExtensions = prefs[Keys.SHOW_TOOLBAR_EXTENSIONS] ?: true,
             showToolbarTabs = prefs[Keys.SHOW_TOOLBAR_TABS] ?: true,
-            showToolbarRemotePad = prefs[Keys.SHOW_TOOLBAR_REMOTE_PAD] ?: true,
             remoteKeyBindings = RemoteKeyRegistry.decodeBindings(prefs[Keys.REMOTE_KEY_BINDINGS].orEmpty()),
         )
     }
@@ -257,8 +260,12 @@ class BrowserPreferences(private val context: Context) {
         context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_TABS] = show }
     }
 
-    suspend fun setShowToolbarRemotePad(show: Boolean) {
-        context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_REMOTE_PAD] = show }
+    suspend fun setUiScalePercent(percent: Int) {
+        context.browserDataStore.edit { it[Keys.UI_SCALE_PERCENT] = percent.coerceIn(30, 100) }
+    }
+
+    suspend fun setHasSeenWebHint(seen: Boolean) {
+        context.browserDataStore.edit { it[Keys.HAS_SEEN_WEB_HINT] = seen }
     }
 
     suspend fun setRemoteKeyBindings(bindings: Map<Int, RemoteKeyBinding>) {

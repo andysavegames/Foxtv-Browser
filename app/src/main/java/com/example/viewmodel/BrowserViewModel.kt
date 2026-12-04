@@ -55,6 +55,8 @@ class BrowserViewModel(
 
     private var statusJob: Job? = null
     private var downloadPopupJob: Job? = null
+    private var remoteFeedbackJob: Job? = null
+    private var lastToolbarToggleMs: Long = 0L
     private var activeDownloadIdsSnapshot: Set<String> = emptySet()
 
     init {
@@ -187,10 +189,12 @@ class BrowserViewModel(
                 addressInput = url,
                 isEditingAddress = false,
                 activePanel = BrowserPanel.NONE,
+                isToolbarHidden = false,
                 cursorXFraction = 0.5f,
                 cursorYFraction = 0.42f,
             )
         }
+        lastToolbarToggleMs = System.currentTimeMillis()
         _webCommands.tryEmit(WebCommand.LoadUrl(activeId, url))
     }
 
@@ -348,7 +352,7 @@ class BrowserViewModel(
                 )
             }
         }
-        if (panel == BrowserPanel.SETTINGS) {
+        if (panel == BrowserPanel.HISTORY) {
             refreshCacheSize()
         }
         _uiState.update { state ->
@@ -835,17 +839,39 @@ class BrowserViewModel(
     }
 
     fun setAutoHideToolbar(enabled: Boolean) {
-        if (!enabled) {
-            _uiState.update { it.copy(isToolbarHidden = false) }
-        }
+        lastToolbarToggleMs = System.currentTimeMillis()
+        _uiState.update { it.copy(isToolbarHidden = false) }
         viewModelScope.launch {
             repository.setAutoHideToolbar(enabled)
             showStatus(if (enabled) "Auto-Hide Toolbar ON" else "Auto-Hide Toolbar OFF")
         }
     }
 
+    fun setUiScalePercent(percent: Int) {
+        val clamped = percent.coerceIn(30, 100)
+        viewModelScope.launch {
+            repository.setUiScalePercent(clamped)
+            showStatus("Browser UI Size: $clamped%")
+        }
+    }
+
+    fun adjustUiScale(delta: Int) {
+        val next = (_uiState.value.settings.uiScalePercent + delta).coerceIn(30, 100)
+        setUiScalePercent(next)
+    }
+
+    fun markWebHintSeen() {
+        if (_uiState.value.settings.hasSeenWebHint) return
+        viewModelScope.launch {
+            repository.setHasSeenWebHint(true)
+        }
+    }
+
     fun revealToolbar() {
-        _uiState.update { it.copy(isToolbarHidden = false) }
+        if (_uiState.value.isToolbarHidden) {
+            lastToolbarToggleMs = System.currentTimeMillis()
+            _uiState.update { it.copy(isToolbarHidden = false) }
+        }
     }
 
     fun onWebScrollDirection(tabId: String, scrollingDown: Boolean) {
@@ -853,9 +879,12 @@ class BrowserViewModel(
         if (!state.settings.autoHideToolbar) return
         if (state.activeTabId != tabId || state.activeTab.isHome) return
         if (state.isEditingAddress || state.activePanel != BrowserPanel.NONE) return
-        if (state.isToolbarHidden != scrollingDown) {
-            _uiState.update { it.copy(isToolbarHidden = scrollingDown) }
-        }
+        if (state.isToolbarHidden == scrollingDown) return
+        // Debounce rapid bounces caused by GeckoView viewport height resizing when toolbar toggles
+        val now = System.currentTimeMillis()
+        if (now - lastToolbarToggleMs < 450L) return
+        lastToolbarToggleMs = now
+        _uiState.update { it.copy(isToolbarHidden = scrollingDown) }
     }
 
     fun setShowToolbarNavMode(show: Boolean) {
@@ -880,10 +909,6 @@ class BrowserViewModel(
 
     fun setShowToolbarTabs(show: Boolean) {
         viewModelScope.launch { repository.setShowToolbarTabs(show) }
-    }
-
-    fun setShowToolbarRemotePad(show: Boolean) {
-        viewModelScope.launch { repository.setShowToolbarRemotePad(show) }
     }
 
     fun refreshCacheSize() {
@@ -927,10 +952,6 @@ class BrowserViewModel(
                 showStatus(if (success) "Cache & cookies cleared" else "Storage cleanup completed with warnings")
             }
         }
-    }
-
-    fun toggleRemotePad() {
-        _uiState.update { it.copy(showRemotePad = !it.showRemotePad) }
     }
 
     // TV Remote Button Remapper (Press & Press-and-Hold)
@@ -1027,6 +1048,7 @@ class BrowserViewModel(
             return
         }
         val nextHidden = !state.isToolbarHidden
+        lastToolbarToggleMs = System.currentTimeMillis()
         _uiState.update { it.copy(isToolbarHidden = nextHidden) }
         showStatus(if (nextHidden) "Toolbar hidden" else "Toolbar shown")
     }
@@ -1041,82 +1063,209 @@ class BrowserViewModel(
 
     fun executeRemoteAction(action: RemoteAction, keyCode: Int, isLongPress: Boolean) {
         if (action == RemoteAction.DEFAULT || action == RemoteAction.NONE) return
+        val stateBefore = _uiState.value
+        val activeTab = stateBefore.activeTab
         val keyLabel = RemoteKeyRegistry.labelForKeyCode(keyCode)
-        val showHoldFeedback = isLongPress
 
-        when (action) {
+        val feedbackMessage: String = when (action) {
             RemoteAction.GO_BACK -> {
-                if (_uiState.value.activePanel != BrowserPanel.NONE) {
+                if (stateBefore.activePanel != BrowserPanel.NONE) {
                     closePanel()
-                } else {
+                    "Closing Panel"
+                } else if (!activeTab.isHome && activeTab.canGoBack) {
                     goBack()
+                    "Going Back"
+                } else if (!activeTab.isHome) {
+                    goBack()
+                    "Returning Home"
+                } else {
+                    "Already on Home"
                 }
             }
             RemoteAction.GO_FORWARD -> {
                 goForward()
-                if (showHoldFeedback) showStatus("Hold $keyLabel → Forward")
+                if (!activeTab.isHome && activeTab.canGoForward) "Going Forward" else "No Forward Page"
             }
             RemoteAction.RELOAD_OR_STOP -> {
+                val wasLoading = activeTab.isLoading
                 reloadOrStop()
-                showStatus(if (showHoldFeedback) "Hold $keyLabel → Refresh" else "Refreshing page…")
+                when {
+                    activeTab.isHome -> "On Home Screen"
+                    wasLoading -> "Stopping Page Load"
+                    else -> "Refreshing Page"
+                }
             }
             RemoteAction.GO_HOME -> {
                 navigateHome()
-                if (showHoldFeedback) showStatus("Hold $keyLabel → Go Home")
+                "Going Home"
             }
             RemoteAction.FOCUS_ADDRESS -> {
                 closePanel()
                 revealToolbar()
                 setEditingAddress(true)
                 _uiEvents.tryEmit(BrowserUiEvent.FocusAddressBar)
+                "Focusing Address Bar"
             }
             RemoteAction.VOICE_SEARCH -> {
                 closePanel()
                 revealToolbar()
                 _uiEvents.tryEmit(BrowserUiEvent.TriggerVoiceSearch)
+                "Starting Voice Search"
             }
-            RemoteAction.OPEN_TABS -> openPanel(BrowserPanel.TABS)
-            RemoteAction.NEW_TAB -> createNewTab(isPrivate = false)
-            RemoteAction.NEW_PRIVATE_TAB -> createNewTab(isPrivate = true)
+            RemoteAction.OPEN_TABS -> {
+                openPanel(BrowserPanel.TABS)
+                "Opening Tabs"
+            }
+            RemoteAction.NEW_TAB -> {
+                createNewTab(isPrivate = false)
+                "Opened New Tab"
+            }
+            RemoteAction.NEW_PRIVATE_TAB -> {
+                createNewTab(isPrivate = true)
+                "Opened Private Tab"
+            }
             RemoteAction.CLOSE_TAB -> {
-                closeTab(_uiState.value.activeTab.id)
-                showStatus("Tab closed")
+                closeTab(activeTab.id)
+                "Closing Tab"
             }
-            RemoteAction.NEXT_TAB -> switchToNextTab()
-            RemoteAction.OPEN_BOOKMARKS -> openPanel(BrowserPanel.BOOKMARKS)
-            RemoteAction.TOGGLE_BOOKMARK -> toggleBookmarkForCurrentPage()
-            RemoteAction.OPEN_DOWNLOADS -> openPanel(BrowserPanel.DOWNLOADS)
-            RemoteAction.OPEN_EXTENSIONS -> openPanel(BrowserPanel.EXTENSIONS)
-            RemoteAction.OPEN_HISTORY -> openPanel(BrowserPanel.HISTORY)
-            RemoteAction.OPEN_SETTINGS -> openPanel(BrowserPanel.SETTINGS)
-            RemoteAction.TOGGLE_NAV_MODE -> toggleRemoteNavMode()
-            RemoteAction.TOGGLE_DESKTOP_MODE -> toggleDesktopMode()
-            RemoteAction.TOGGLE_TOOLBAR -> toggleToolbarVisibility()
+            RemoteAction.NEXT_TAB -> {
+                val tabs = stateBefore.tabs
+                if (tabs.size <= 1) {
+                    "Only 1 Tab Open"
+                } else {
+                    val currentIdx = tabs.indexOfFirst { it.id == stateBefore.activeTabId }.coerceAtLeast(0)
+                    val nextTab = tabs[(currentIdx + 1) % tabs.size]
+                    selectTab(nextTab.id)
+                    "Next Tab: ${nextTab.title.ifBlank { "New Tab" }.take(20)}"
+                }
+            }
+            RemoteAction.OPEN_BOOKMARKS -> {
+                openPanel(BrowserPanel.BOOKMARKS)
+                "Opening Bookmarks"
+            }
+            RemoteAction.TOGGLE_BOOKMARK -> {
+                val wasBookmarked = stateBefore.isCurrentPageBookmarked
+                toggleBookmarkForCurrentPage()
+                when {
+                    activeTab.isHome || activeTab.url.isBlank() -> "Open a Page to Bookmark"
+                    wasBookmarked -> "Removed Bookmark"
+                    else -> "Page Bookmarked"
+                }
+            }
+            RemoteAction.OPEN_DOWNLOADS -> {
+                openPanel(BrowserPanel.DOWNLOADS)
+                "Opening Downloads"
+            }
+            RemoteAction.OPEN_EXTENSIONS -> {
+                openPanel(BrowserPanel.EXTENSIONS)
+                "Opening Extensions"
+            }
+            RemoteAction.OPEN_HISTORY -> {
+                openPanel(BrowserPanel.HISTORY)
+                "Opening History"
+            }
+            RemoteAction.OPEN_SETTINGS -> {
+                openPanel(BrowserPanel.SETTINGS)
+                "Opening Settings"
+            }
+            RemoteAction.TOGGLE_NAV_MODE -> {
+                val next = if (stateBefore.settings.remoteNavMode == RemoteNavMode.CURSOR) {
+                    RemoteNavMode.DPAD_SCROLL
+                } else {
+                    RemoteNavMode.CURSOR
+                }
+                toggleRemoteNavMode()
+                next.label
+            }
+            RemoteAction.TOGGLE_DESKTOP_MODE -> {
+                val nextDesktop = !stateBefore.settings.desktopMode
+                toggleDesktopMode()
+                if (nextDesktop) "Desktop Mode ON" else "Mobile Mode ON"
+            }
+            RemoteAction.TOGGLE_TOOLBAR -> {
+                val willHide = !activeTab.isHome && !stateBefore.isToolbarHidden
+                toggleToolbarVisibility()
+                if (willHide) "Toolbar Hidden" else "Toolbar Shown"
+            }
             RemoteAction.SCROLL_UP -> {
-                if (!_uiState.value.activeTab.isHome) {
+                if (!activeTab.isHome) {
                     scrollWeb(-520)
+                    "Scrolling Up"
+                } else {
+                    "Scroll Up"
                 }
             }
             RemoteAction.SCROLL_DOWN -> {
-                if (!_uiState.value.activeTab.isHome) {
+                if (!activeTab.isHome) {
                     scrollWeb(520)
+                    "Scrolling Down"
+                } else {
+                    "Scroll Down"
                 }
             }
             RemoteAction.SCROLL_TOP -> {
                 scrollWebToTop()
-                showStatus("Scrolled to top")
+                "Scrolling to Top"
             }
             RemoteAction.ZOOM_IN -> {
+                val nextZoom = (stateBefore.settings.textZoomPercent + 10).coerceAtMost(160)
                 adjustTextZoom(10)
-                showStatus("Zoom: ${(_uiState.value.settings.textZoomPercent + 10).coerceAtMost(160)}%")
+                "Zoom In ($nextZoom%)"
             }
             RemoteAction.ZOOM_OUT -> {
+                val nextZoom = (stateBefore.settings.textZoomPercent - 10).coerceAtLeast(75)
                 adjustTextZoom(-10)
-                showStatus("Zoom: ${(_uiState.value.settings.textZoomPercent - 10).coerceAtLeast(75)}%")
+                "Zoom Out ($nextZoom%)"
             }
-            RemoteAction.TOGGLE_REMOTE_PAD -> toggleRemotePad()
-            RemoteAction.CYCLE_ORIENTATION -> cycleScreenOrientationMode()
-            RemoteAction.DEFAULT, RemoteAction.NONE -> Unit
+            RemoteAction.CYCLE_ORIENTATION -> {
+                val next = when (stateBefore.settings.screenOrientationMode) {
+                    ScreenOrientationMode.AUTO -> ScreenOrientationMode.LANDSCAPE
+                    ScreenOrientationMode.LANDSCAPE -> ScreenOrientationMode.PORTRAIT
+                    ScreenOrientationMode.PORTRAIT -> ScreenOrientationMode.AUTO
+                }
+                cycleScreenOrientationMode()
+                "Orientation: ${next.label}"
+            }
+            RemoteAction.DEFAULT, RemoteAction.NONE -> return
+        }
+
+        showRemoteShortcutFeedback(
+            action = action,
+            message = feedbackMessage,
+            keyLabel = keyLabel,
+            isLongPress = isLongPress,
+        )
+    }
+
+    private fun showRemoteShortcutFeedback(
+        action: RemoteAction,
+        message: String,
+        keyLabel: String,
+        isLongPress: Boolean,
+    ) {
+        remoteFeedbackJob?.cancel()
+        val feedback = RemoteShortcutFeedback(
+            action = action,
+            message = message,
+            keyLabel = keyLabel,
+            isLongPress = isLongPress,
+            timestampMs = System.currentTimeMillis(),
+        )
+        _uiState.update {
+            it.copy(
+                remoteShortcutFeedback = feedback,
+                statusBanner = null,
+            )
+        }
+        remoteFeedbackJob = viewModelScope.launch {
+            delay(1800L)
+            _uiState.update { state ->
+                if (state.remoteShortcutFeedback?.timestampMs == feedback.timestampMs) {
+                    state.copy(remoteShortcutFeedback = null)
+                } else {
+                    state
+                }
+            }
         }
     }
 
@@ -1132,6 +1281,7 @@ class BrowserViewModel(
 
         if (dySign < 0 && currentY <= 0.02f) {
             if (state.isToolbarHidden) {
+                lastToolbarToggleMs = System.currentTimeMillis()
                 _uiState.update { it.copy(isToolbarHidden = false) }
             }
             return true
@@ -1151,8 +1301,22 @@ class BrowserViewModel(
         if (!activeTab.isHome) {
             val scrollStep = (180 * repeatBoost).toInt()
             if (dySign > 0 && nextY >= 0.86f) {
+                if (state.settings.autoHideToolbar && !state.isToolbarHidden) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastToolbarToggleMs >= 450L) {
+                        lastToolbarToggleMs = now
+                        _uiState.update { it.copy(isToolbarHidden = true) }
+                    }
+                }
                 _webCommands.tryEmit(WebCommand.ScrollBy(activeTab.id, 0, scrollStep))
             } else if (dySign < 0 && nextY <= 0.14f) {
+                if (state.settings.autoHideToolbar && state.isToolbarHidden) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastToolbarToggleMs >= 450L) {
+                        lastToolbarToggleMs = now
+                        _uiState.update { it.copy(isToolbarHidden = false) }
+                    }
+                }
                 _webCommands.tryEmit(WebCommand.ScrollBy(activeTab.id, 0, -scrollStep))
             }
         }
@@ -1174,10 +1338,15 @@ class BrowserViewModel(
         val tab = state.activeTab
         if (!tab.isHome) {
             if (state.settings.autoHideToolbar) {
-                if (dy > 40 && !state.isToolbarHidden) {
-                    _uiState.update { it.copy(isToolbarHidden = true) }
-                } else if (dy < -40 && state.isToolbarHidden) {
-                    _uiState.update { it.copy(isToolbarHidden = false) }
+                val now = System.currentTimeMillis()
+                if (now - lastToolbarToggleMs >= 450L) {
+                    if (dy > 40 && !state.isToolbarHidden) {
+                        lastToolbarToggleMs = now
+                        _uiState.update { it.copy(isToolbarHidden = true) }
+                    } else if (dy < -40 && state.isToolbarHidden) {
+                        lastToolbarToggleMs = now
+                        _uiState.update { it.copy(isToolbarHidden = false) }
+                    }
                 }
             }
             _webCommands.tryEmit(WebCommand.ScrollBy(tab.id, 0, dy))

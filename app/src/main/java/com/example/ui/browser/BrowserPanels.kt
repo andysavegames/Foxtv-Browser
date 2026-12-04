@@ -12,6 +12,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Cookie
@@ -46,11 +48,14 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.Shield
@@ -70,10 +75,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,6 +128,7 @@ import com.example.viewmodel.RemoteNavMode
 import com.example.viewmodel.ScreenOrientationMode
 import com.example.viewmodel.SearchEngine
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BrowserDrawerOverlay(
     panel: BrowserPanel,
@@ -134,7 +145,6 @@ fun BrowserDrawerOverlay(
     extensionError: String?,
     cacheSizeBytes: Long,
     isClearingStorage: Boolean,
-    showRemotePad: Boolean,
     customCapturedKeyCodes: List<Int>,
     onClose: () -> Unit,
     onSwitchPanel: (BrowserPanel) -> Unit,
@@ -183,17 +193,17 @@ fun BrowserDrawerOverlay(
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetUiScalePercent: (Int) -> Unit,
+    onAdjustUiScale: (Int) -> Unit,
     onSetShowToolbarNavMode: (Boolean) -> Unit,
     onSetShowToolbarDesktopMode: (Boolean) -> Unit,
     onSetShowToolbarBookmark: (Boolean) -> Unit,
     onSetShowToolbarDownloads: (Boolean) -> Unit,
     onSetShowToolbarExtensions: (Boolean) -> Unit,
     onSetShowToolbarTabs: (Boolean) -> Unit,
-    onSetShowToolbarRemotePad: (Boolean) -> Unit,
     onClearCacheOnly: () -> Unit,
     onClearCookiesOnly: () -> Unit,
     onClearCacheAndCookies: () -> Unit,
-    onToggleRemotePad: () -> Unit,
     onStartCaptureRemoteKey: () -> Unit,
     onEditRemoteKeySlot: (Int, RemotePressType) -> Unit,
     onResetRemoteKeyBindings: () -> Unit,
@@ -225,8 +235,8 @@ fun BrowserDrawerOverlay(
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 val closeFocusRequester = remember { FocusRequester() }
-                LaunchedEffect(panel) {
-                    if (panel != BrowserPanel.NONE) {
+                LaunchedEffect(visible, panel == BrowserPanel.REMOTE_KEYMAP, panel == BrowserPanel.REMOTE_GUIDE) {
+                    if (visible) {
                         runCatching { closeFocusRequester.requestFocus() }
                     }
                 }
@@ -236,6 +246,10 @@ fun BrowserDrawerOverlay(
                         .fillMaxHeight()
                         .widthIn(min = 320.dp, max = 430.dp)
                         .fillMaxWidth(0.92f)
+                        .focusGroup()
+                        .focusProperties {
+                            exit = { FocusRequester.Cancel }
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -267,7 +281,7 @@ fun BrowserDrawerOverlay(
                                     BrowserPanel.EXTENSIONS -> stringResource(R.string.panel_extensions)
                                     BrowserPanel.TABS -> stringResource(R.string.panel_tabs)
                                     BrowserPanel.BOOKMARKS -> stringResource(R.string.panel_bookmarks)
-                                    BrowserPanel.HISTORY -> stringResource(R.string.panel_history)
+                                    BrowserPanel.HISTORY -> stringResource(R.string.panel_history_storage_title)
                                     BrowserPanel.SETTINGS -> stringResource(R.string.panel_settings)
                                     BrowserPanel.REMOTE_GUIDE -> stringResource(R.string.panel_remote_guide)
                                     BrowserPanel.REMOTE_KEYMAP -> stringResource(R.string.panel_remote_keymap)
@@ -404,17 +418,19 @@ fun BrowserDrawerOverlay(
                             )
                             BrowserPanel.HISTORY -> HistoryPanelContent(
                                 history = history,
+                                cacheSizeBytes = cacheSizeBytes,
+                                isClearingStorage = isClearingStorage,
                                 onOpenUrl = onOpenUrl,
                                 onDeleteHistoryItem = onDeleteHistoryItem,
                                 onClearHistory = onClearHistory,
+                                onClearCacheOnly = onClearCacheOnly,
+                                onClearCookiesOnly = onClearCookiesOnly,
+                                onClearCacheAndCookies = onClearCacheAndCookies,
                             )
                             BrowserPanel.SETTINGS -> SettingsPanelContent(
                                 settings = settings,
                                 memoryProfile = memoryProfile,
                                 isAbdmInstalled = isAbdmInstalled,
-                                cacheSizeBytes = cacheSizeBytes,
-                                isClearingStorage = isClearingStorage,
-                                showRemotePad = showRemotePad,
                                 onSetRemoteNavMode = onSetRemoteNavMode,
                                 onSetCursorSpeed = onSetCursorSpeed,
                                 onSetSearchEngine = onSetSearchEngine,
@@ -423,25 +439,20 @@ fun BrowserDrawerOverlay(
                                 onAdjustZoom = onAdjustZoom,
                                 onSetScreenOrientation = onSetScreenOrientation,
                                 onSetAutoHideToolbar = onSetAutoHideToolbar,
+                                onSetUiScalePercent = onSetUiScalePercent,
+                                onAdjustUiScale = onAdjustUiScale,
                                 onSetShowToolbarNavMode = onSetShowToolbarNavMode,
                                 onSetShowToolbarDesktopMode = onSetShowToolbarDesktopMode,
                                 onSetShowToolbarBookmark = onSetShowToolbarBookmark,
                                 onSetShowToolbarDownloads = onSetShowToolbarDownloads,
                                 onSetShowToolbarExtensions = onSetShowToolbarExtensions,
                                 onSetShowToolbarTabs = onSetShowToolbarTabs,
-                                onSetShowToolbarRemotePad = onSetShowToolbarRemotePad,
                                 onSetDownloadHandlerMode = onSetDownloadHandlerMode,
                                 onSetDownloadThreadCount = onSetDownloadThreadCount,
                                 onSetDownloadDeleteBehavior = onSetDownloadDeleteBehavior,
                                 onSelectDownloadFolder = onSelectDownloadFolder,
                                 onResetDownloadFolder = onResetDownloadFolder,
                                 onSetOrganizeDownloadsByCategory = onSetOrganizeDownloadsByCategory,
-                                onClearCacheOnly = onClearCacheOnly,
-                                onClearCookiesOnly = onClearCookiesOnly,
-                                onClearCacheAndCookies = onClearCacheAndCookies,
-                                onToggleRemotePad = onToggleRemotePad,
-                                onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
-                                onOpenDownloads = { onSwitchPanel(BrowserPanel.DOWNLOADS) },
                                 onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
                                 onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
                             )
@@ -685,71 +696,176 @@ private fun BookmarksPanelContent(
 @Composable
 private fun HistoryPanelContent(
     history: List<HistoryEntity>,
+    cacheSizeBytes: Long,
+    isClearingStorage: Boolean,
     onOpenUrl: (String) -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
     onClearHistory: () -> Unit,
+    onClearCacheOnly: () -> Unit,
+    onClearCookiesOnly: () -> Unit,
+    onClearCacheAndCookies: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (history.isNotEmpty()) {
-            TvActionPill(
-                label = stringResource(R.string.clear_history),
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = onClearHistory,
-                focusColor = CrimsonAlert,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("panel_clear_history_button"),
-            )
-            Spacer(modifier = Modifier.height(14.dp))
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Storage & Cache Cleaner (moved into History & Cache section)
+        item(key = "history_storage_privacy") {
+            SectionLabel(stringResource(R.string.settings_storage_section))
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ElevatedSlate.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Cached Browser Data",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                        )
+                        Text(
+                            text = if (cacheSizeBytes <= 0L) {
+                                "Clean"
+                            } else {
+                                FoxDownloadManager.formatBytes(cacheSizeBytes)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (cacheSizeBytes < 20L * 1024L * 1024L) EmeraldSafe else SolarAmber,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_storage_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+
+                    if (isClearingStorage) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = EmberOrange,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_clearing_storage),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmberOrange,
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TvActionPill(
+                                label = stringResource(R.string.settings_clear_cache_btn),
+                                icon = Icons.Rounded.CleaningServices,
+                                focusColor = EmberOrange,
+                                onClick = onClearCacheOnly,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("history_clear_cache_btn"),
+                            )
+                            TvActionPill(
+                                label = stringResource(R.string.settings_clear_cookies_btn),
+                                icon = Icons.Rounded.Cookie,
+                                focusColor = SolarAmber,
+                                onClick = onClearCookiesOnly,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("history_clear_cookies_btn"),
+                            )
+                        }
+                        TvActionPill(
+                            label = stringResource(R.string.settings_clear_all_btn),
+                            icon = Icons.Rounded.DeleteSweep,
+                            focusColor = CrimsonAlert,
+                            onClick = onClearCacheAndCookies,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("history_clear_all_storage_btn"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "history_section_header") {
+            SectionLabel(stringResource(R.string.panel_history))
+            if (history.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TvActionPill(
+                    label = stringResource(R.string.clear_history),
+                    icon = Icons.Rounded.DeleteOutline,
+                    onClick = onClearHistory,
+                    focusColor = CrimsonAlert,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("panel_clear_history_button"),
+                )
+            }
         }
 
         if (history.isEmpty()) {
-            EmptyStateBlock(
-                icon = Icons.Rounded.History,
-                title = stringResource(R.string.empty_history_title),
-                subtitle = stringResource(R.string.empty_history_subtitle),
-            )
+            item(key = "history_empty_state") {
+                EmptyStateBlock(
+                    icon = Icons.Rounded.History,
+                    title = stringResource(R.string.empty_history_title),
+                    subtitle = stringResource(R.string.empty_history_subtitle),
+                )
+            }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(history, key = { it.id }) { item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TvFocusableSurface(
-                            onClick = { onOpenUrl(item.url) },
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) { _ ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = item.url,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+            items(history, key = { it.id }) { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvFocusableSurface(
+                        onClick = { onOpenUrl(item.url) },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { _ ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = item.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        TvIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Remove history item",
-                            onClick = { onDeleteHistoryItem(item.id) },
-                            focusColor = CrimsonAlert,
-                        )
                     }
+                    TvIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Remove history item",
+                        onClick = { onDeleteHistoryItem(item.id) },
+                        focusColor = CrimsonAlert,
+                    )
                 }
             }
         }
@@ -761,9 +877,6 @@ private fun SettingsPanelContent(
     settings: BrowserSettings,
     memoryProfile: TvMemoryProfile,
     isAbdmInstalled: Boolean,
-    cacheSizeBytes: Long,
-    isClearingStorage: Boolean,
-    showRemotePad: Boolean,
     onSetRemoteNavMode: (RemoteNavMode) -> Unit,
     onSetCursorSpeed: (CursorSpeed) -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
@@ -772,28 +885,24 @@ private fun SettingsPanelContent(
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetUiScalePercent: (Int) -> Unit,
+    onAdjustUiScale: (Int) -> Unit,
     onSetShowToolbarNavMode: (Boolean) -> Unit,
     onSetShowToolbarDesktopMode: (Boolean) -> Unit,
     onSetShowToolbarBookmark: (Boolean) -> Unit,
     onSetShowToolbarDownloads: (Boolean) -> Unit,
     onSetShowToolbarExtensions: (Boolean) -> Unit,
     onSetShowToolbarTabs: (Boolean) -> Unit,
-    onSetShowToolbarRemotePad: (Boolean) -> Unit,
     onSetDownloadHandlerMode: (DownloadHandlerMode) -> Unit,
     onSetDownloadThreadCount: (Int) -> Unit,
     onSetDownloadDeleteBehavior: (DownloadDeleteBehavior) -> Unit,
     onSelectDownloadFolder: (Uri) -> Unit,
     onResetDownloadFolder: () -> Unit,
     onSetOrganizeDownloadsByCategory: (Boolean) -> Unit,
-    onClearCacheOnly: () -> Unit,
-    onClearCookiesOnly: () -> Unit,
-    onClearCacheAndCookies: () -> Unit,
-    onToggleRemotePad: () -> Unit,
-    onOpenCustomizeHome: () -> Unit,
-    onOpenDownloads: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
     onOpenRemoteKeymap: () -> Unit,
 ) {
+    var searchEngineDropdownExpanded by remember { mutableStateOf(false) }
     val downloadFolderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri ->
@@ -961,15 +1070,6 @@ private fun SettingsPanelContent(
                                 .testTag("toolbar_toggle_tabs"),
                         )
                     }
-                    TvActionPill(
-                        label = "TV Remote Pad",
-                        icon = Icons.Rounded.Gamepad,
-                        selected = settings.showToolbarRemotePad,
-                        onClick = { onSetShowToolbarRemotePad(!settings.showToolbarRemotePad) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("toolbar_toggle_remote_pad"),
-                    )
                 }
             }
         }
@@ -1184,8 +1284,8 @@ private fun SettingsPanelContent(
             }
         }
 
-        item(key = "settings_storage_privacy") {
-            SectionLabel(stringResource(R.string.settings_storage_section))
+        item(key = "settings_ui_scale") {
+            SectionLabel("${stringResource(R.string.settings_ui_scale_title)} (${settings.uiScalePercent}%)")
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -1197,83 +1297,50 @@ private fun SettingsPanelContent(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Cached Browser Data",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary,
-                        )
-                        Text(
-                            text = if (cacheSizeBytes < 1024L * 1024L) {
-                                if (cacheSizeBytes <= 0L) "Clean" else FoxDownloadManager.formatBytes(cacheSizeBytes)
-                            } else {
-                                FoxDownloadManager.formatBytes(cacheSizeBytes)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (cacheSizeBytes < 20L * 1024L * 1024L) EmeraldSafe else SolarAmber,
-                        )
-                    }
                     Text(
-                        text = stringResource(R.string.settings_storage_subtitle),
+                        text = stringResource(R.string.settings_ui_scale_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                     )
-
-                    if (isClearingStorage) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = EmberOrange,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_clearing_storage),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = EmberOrange,
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(30, 50, 75, 100).forEach { preset ->
                             TvActionPill(
-                                label = stringResource(R.string.settings_clear_cache_btn),
-                                icon = Icons.Rounded.CleaningServices,
-                                focusColor = EmberOrange,
-                                onClick = onClearCacheOnly,
+                                label = "$preset%",
+                                selected = settings.uiScalePercent == preset,
+                                onClick = { onSetUiScalePercent(preset) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("settings_clear_cache_btn"),
-                            )
-                            TvActionPill(
-                                label = stringResource(R.string.settings_clear_cookies_btn),
-                                icon = Icons.Rounded.Cookie,
-                                focusColor = SolarAmber,
-                                onClick = onClearCookiesOnly,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_clear_cookies_btn"),
+                                    .testTag("settings_ui_scale_$preset"),
                             )
                         }
-                        TvActionPill(
-                            label = stringResource(R.string.settings_clear_all_btn),
-                            icon = Icons.Rounded.DeleteSweep,
-                            focusColor = CrimsonAlert,
-                            onClick = onClearCacheAndCookies,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_clear_all_storage_btn"),
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TvIconButton(
+                            icon = Icons.Rounded.Remove,
+                            contentDescription = "Decrease browser UI size",
+                            enabled = settings.uiScalePercent > 30,
+                            onClick = { onAdjustUiScale(-5) },
+                            modifier = Modifier.testTag("settings_ui_scale_minus"),
+                        )
+                        Text(
+                            text = "${settings.uiScalePercent}%",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TvIconButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "Increase browser UI size",
+                            enabled = settings.uiScalePercent < 100,
+                            onClick = { onAdjustUiScale(5) },
+                            modifier = Modifier.testTag("settings_ui_scale_plus"),
                         )
                     }
                 }
@@ -1399,16 +1466,6 @@ private fun SettingsPanelContent(
         }
 
         item {
-            SettingsToggleRow(
-                icon = Icons.Rounded.Gamepad,
-                title = "On-Screen TV Remote Pad",
-                subtitle = "Show floating D-pad buttons for phone or emulator testing",
-                checked = showRemotePad,
-                onToggle = onToggleRemotePad,
-            )
-        }
-
-        item {
             SectionLabel("TV Text Scale (${settings.textZoomPercent}%)")
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -1434,19 +1491,110 @@ private fun SettingsPanelContent(
             }
         }
 
-        item {
-            SectionLabel("Default Search Engine")
+        item(key = "settings_search_engine_dropdown") {
+            SectionLabel(stringResource(R.string.settings_search_engine_title))
             Spacer(modifier = Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SearchEngine.entries.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { engine ->
-                            TvActionPill(
-                                label = engine.label,
-                                selected = settings.searchEngine == engine,
-                                onClick = { onSetSearchEngine(engine) },
-                                modifier = Modifier.weight(1f),
-                            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TvFocusableSurface(
+                    onClick = { searchEngineDropdownExpanded = !searchEngineDropdownExpanded },
+                    selected = searchEngineDropdownExpanded,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = ElevatedSlate.copy(alpha = 0.85f),
+                    focusedContainerColor = EmberOrange.copy(alpha = 0.22f),
+                    focusBorderColor = EmberOrange,
+                    focusedScale = 1.02f,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_engine_dropdown_trigger"),
+                ) { isFocused ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (isFocused) Color.White else EmberOrange,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = settings.searchEngine.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = if (searchEngineDropdownExpanded) {
+                                Icons.Rounded.KeyboardArrowUp
+                            } else {
+                                Icons.Rounded.KeyboardArrowDown
+                            },
+                            contentDescription = if (searchEngineDropdownExpanded) {
+                                "Collapse search engine list"
+                            } else {
+                                "Expand search engine list"
+                            },
+                            tint = if (isFocused) Color.White else TextSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = searchEngineDropdownExpanded) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianMidnight.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, EmberOrange.copy(alpha = 0.45f)),
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_engine_dropdown_menu"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SearchEngine.entries.forEach { engine ->
+                                val isSelected = settings.searchEngine == engine
+                                TvFocusableSurface(
+                                    onClick = {
+                                        onSetSearchEngine(engine)
+                                        searchEngineDropdownExpanded = false
+                                    },
+                                    selected = isSelected,
+                                    shape = RoundedCornerShape(12.dp),
+                                    containerColor = ElevatedSlate.copy(alpha = 0.65f),
+                                    focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
+                                    focusBorderColor = if (isSelected) EmeraldSafe else EmberOrange,
+                                    focusedScale = 1.02f,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_search_engine_option_${engine.name.lowercase()}"),
+                                ) { isFocused ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = engine.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = EmeraldSafe,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1454,26 +1602,14 @@ private fun SettingsPanelContent(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvActionPill(
-                    label = stringResource(R.string.panel_customize_home),
-                    icon = Icons.Rounded.Tune,
-                    onClick = onOpenCustomizeHome,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TvActionPill(
-                    label = stringResource(R.string.panel_downloads),
-                    icon = Icons.Rounded.Download,
-                    onClick = onOpenDownloads,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TvActionPill(
-                    label = "View TV Remote Shortcuts Guide",
-                    icon = Icons.Rounded.Gamepad,
-                    onClick = onOpenRemoteGuide,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            TvActionPill(
+                label = "View TV Remote Shortcuts Guide",
+                icon = Icons.Rounded.Gamepad,
+                onClick = onOpenRemoteGuide,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_open_remote_guide_btn"),
+            )
         }
     }
 }

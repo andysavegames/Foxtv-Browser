@@ -5,12 +5,16 @@ on:
     branches:
       - main
       - master
+    tags:
+      - "v*"
   workflow_dispatch:
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -84,3 +88,44 @@ jobs:
           name: FoxTV-AndroidTV-64bit-arm64-v8a
           path: dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
           if-no-files-found: error
+
+      - name: Publish APKs to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_NAME=$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            RELEASE_TITLE="FoxTV ${RELEASE_TAG}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}-b${GITHUB_RUN_NUMBER}"
+            RELEASE_TITLE="FoxTV v${VERSION_NAME} (Build ${GITHUB_RUN_NUMBER})"
+          fi
+
+          RELEASE_NOTES=$(cat <<EOF
+          Automated FoxTV Android TV build (versionName \`${VERSION_NAME}\`, versionCode \`${VERSION_CODE}\`).
+
+          ### Which APK should I install?
+          - **\`FoxTV-Android9-TV-32bit-armeabi-v7a.apk\`** — Recommended for most 32-bit Android 9 / 2GB RAM TVs.
+          - **\`FoxTV-AndroidTV-64bit-arm64-v8a.apk\`** — For 64-bit Android TV / Google TV devices.
+          EOF
+          )
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk \
+              dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk \
+              --clobber
+          else
+            gh release create "${RELEASE_TAG}" \
+              dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk \
+              dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk \
+              --target "${GITHUB_SHA}" \
+              --title "${RELEASE_TITLE}" \
+              --notes "${RELEASE_NOTES}" \
+              --generate-notes \
+              --latest
+          fi

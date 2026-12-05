@@ -26,6 +26,8 @@ data class BrowserSettings(
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val desktopMode: Boolean = true,
     val trackerShieldEnabled: Boolean = true,
+    val fastAdBlockEnabled: Boolean = true,
+    val fastAdBlockConfigured: Boolean = false,
     val remoteNavMode: RemoteNavMode = RemoteNavMode.CURSOR,
     val cursorSpeed: CursorSpeed = CursorSpeed.NORMAL,
     val textZoomPercent: Int = 105,
@@ -65,6 +67,8 @@ class BrowserPreferences(private val context: Context) {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val DESKTOP_MODE = booleanPreferencesKey("desktop_mode")
         val TRACKER_SHIELD = booleanPreferencesKey("tracker_shield")
+        val FAST_ADBLOCK_ENABLED = booleanPreferencesKey("fast_adblock_enabled")
+        val FAST_ADBLOCK_CONFIGURED = booleanPreferencesKey("fast_adblock_configured")
         val REMOTE_NAV_MODE = stringPreferencesKey("remote_nav_mode")
         val CURSOR_SPEED = stringPreferencesKey("cursor_speed")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
@@ -102,6 +106,8 @@ class BrowserPreferences(private val context: Context) {
                 ?: SearchEngine.DUCKDUCKGO,
             desktopMode = prefs[Keys.DESKTOP_MODE] ?: true,
             trackerShieldEnabled = prefs[Keys.TRACKER_SHIELD] ?: true,
+            fastAdBlockEnabled = prefs[Keys.FAST_ADBLOCK_ENABLED] ?: true,
+            fastAdBlockConfigured = prefs[Keys.FAST_ADBLOCK_CONFIGURED] ?: false,
             remoteNavMode = prefs[Keys.REMOTE_NAV_MODE]
                 ?.let { runCatching { RemoteNavMode.valueOf(it) }.getOrNull() }
                 ?: RemoteNavMode.CURSOR,
@@ -159,6 +165,13 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setTrackerShield(enabled: Boolean) {
         context.browserDataStore.edit { it[Keys.TRACKER_SHIELD] = enabled }
+    }
+
+    suspend fun setFastAdBlockEnabled(enabled: Boolean) {
+        context.browserDataStore.edit {
+            it[Keys.FAST_ADBLOCK_ENABLED] = enabled
+            it[Keys.FAST_ADBLOCK_CONFIGURED] = true
+        }
     }
 
     suspend fun setRemoteNavMode(mode: RemoteNavMode) {

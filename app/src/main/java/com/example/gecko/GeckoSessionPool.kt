@@ -81,6 +81,27 @@ class GeckoSessionPool(
         return created
     }
 
+    /**
+     * Silently boots and warms Gecko's content process while the user is on Home so the very
+     * first Google/DuckDuckGo search loads immediately without waiting for cold process spawn.
+     */
+    fun prewarm(
+        tabId: String,
+        isPrivate: Boolean,
+        desktopMode: Boolean,
+        trackerShieldEnabled: Boolean,
+    ) {
+        if (sessions.containsKey(tabId)) return
+        lastAccessedMs[tabId] = System.currentTimeMillis()
+        val created = createSession(tabId, isPrivate, desktopMode, trackerShieldEnabled)
+        runCatching {
+            created.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+            created.loadUri("about:blank")
+        }
+        sessions[tabId] = created
+        enforceSessionLimit(protectedTabId = tabId)
+    }
+
     fun get(tabId: String): GeckoSession? = sessions[tabId]
 
     fun setActiveTab(activeTabId: String?) {
@@ -89,7 +110,14 @@ class GeckoSessionPool(
         }
         sessions.forEach { (id, session) ->
             if (session.isOpen) {
-                session.setActive(id == activeTabId)
+                val isActive = id == activeTabId
+                session.setActive(isActive)
+                runCatching {
+                    session.setPriorityHint(
+                        if (isActive) GeckoSession.PRIORITY_HIGH
+                        else GeckoSession.PRIORITY_DEFAULT
+                    )
+                }
             }
         }
         enforceSessionLimit(protectedTabId = activeTabId)
@@ -211,7 +239,7 @@ class GeckoSessionPool(
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                if (!url.isNullOrBlank()) {
+                if (!url.isNullOrBlank() && url != "about:blank") {
                     lastUrls[tabId] = url
                     callbacks.onLocationChange(tabId, url)
                 }
@@ -247,12 +275,14 @@ class GeckoSessionPool(
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                if (url == "about:blank") return
                 lastUrls[tabId] = url
                 lastScrollY[tabId] = 0
                 callbacks.onPageStart(tabId, url)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                if (lastUrls[tabId].isNullOrBlank()) return
                 callbacks.onPageStop(tabId, success)
             }
 

@@ -122,6 +122,7 @@ class BrowserRepository(
     suspend fun setSearchEngine(engine: SearchEngine) = preferences.setSearchEngine(engine)
     suspend fun setDesktopMode(enabled: Boolean) = preferences.setDesktopMode(enabled)
     suspend fun setTrackerShield(enabled: Boolean) = preferences.setTrackerShield(enabled)
+    suspend fun setFastAdBlockEnabled(enabled: Boolean) = preferences.setFastAdBlockEnabled(enabled)
     suspend fun setRemoteNavMode(mode: RemoteNavMode) = preferences.setRemoteNavMode(mode)
     suspend fun setCursorSpeed(speed: CursorSpeed) = preferences.setCursorSpeed(speed)
     suspend fun setTextZoom(percent: Int) = preferences.setTextZoom(percent)

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "FoxTV Fast Ad-Blocker",
+  "version": "1.0.0",
+  "description": "Zero-JS native ad, pop-up & tracker blocker tuned for 2GB Android TVs",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "foxtv-fast-adblock@foxtv.local",
+      "strict_min_version": "113.0"
+    }
+  },
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "foxtv_fast_ads",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  }
+}

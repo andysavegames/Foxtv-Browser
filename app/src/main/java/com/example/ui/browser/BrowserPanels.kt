@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -192,6 +193,8 @@ fun BrowserDrawerOverlay(
     onSetSearchEngine: (SearchEngine) -> Unit,
     onSetDesktopMode: (Boolean) -> Unit,
     onSetTrackerShield: (Boolean) -> Unit,
+    onSetFastAdBlockEnabled: (Boolean) -> Unit,
+    onSwitchToFastAdBlock: () -> Unit,
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
@@ -396,6 +399,8 @@ fun BrowserDrawerOverlay(
                                 installedExtensions = installedExtensions,
                                 installingKeys = installingExtensionKeys,
                                 extensionError = extensionError,
+                                isLowRamMode = memoryProfile.isLowRamMode,
+                                fastAdBlockEnabled = settings.fastAdBlockEnabled,
                                 onInstallFeatured = onInstallFeaturedExtension,
                                 onInstallExtensionFile = onInstallExtensionFile,
                                 onInstallExtensionFolder = onInstallExtensionFolder,
@@ -403,6 +408,7 @@ fun BrowserDrawerOverlay(
                                 onTogglePrivate = onToggleExtensionPrivate,
                                 onOpenOptions = onOpenExtensionOptions,
                                 onUninstall = onUninstallExtension,
+                                onSwitchToFastAdBlock = onSwitchToFastAdBlock,
                                 onDismissError = onDismissExtensionError,
                             )
                             BrowserPanel.TABS -> TabsPanelContent(
@@ -438,6 +444,7 @@ fun BrowserDrawerOverlay(
                                 onSetSearchEngine = onSetSearchEngine,
                                 onSetDesktopMode = onSetDesktopMode,
                                 onSetTrackerShield = onSetTrackerShield,
+                                onSetFastAdBlockEnabled = onSetFastAdBlockEnabled,
                                 onAdjustZoom = onAdjustZoom,
                                 onSetScreenOrientation = onSetScreenOrientation,
                                 onSetAutoHideToolbar = onSetAutoHideToolbar,
@@ -892,6 +899,7 @@ private fun SettingsPanelContent(
     onSetSearchEngine: (SearchEngine) -> Unit,
     onSetDesktopMode: (Boolean) -> Unit,
     onSetTrackerShield: (Boolean) -> Unit,
+    onSetFastAdBlockEnabled: (Boolean) -> Unit,
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
@@ -972,7 +980,7 @@ private fun SettingsPanelContent(
                     )
                     Text(
                         text = "${memoryProfile.totalRamMb} MB RAM • Up to ${memoryProfile.maxLiveTabs} live tabs with auto-hibernation" +
-                            if (memoryProfile.isLowRamMode) " • In-process uBlock" else "",
+                            if (memoryProfile.isLowRamMode) " • Fast TV engine" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                     )
@@ -1314,11 +1322,20 @@ private fun SettingsPanelContent(
             }
         }
 
-        // 4. Search & Privacy (Search Engine Dropdown + Tracking Shield)
+        // 4. Search & Privacy (Search Engine Dropdown + Fast TV Ad-Blocker + Tracking Shield)
         item(key = "settings_group_privacy") {
+            val privacySummary = buildString {
+                append(settings.searchEngine.label)
+                if (settings.fastAdBlockEnabled) {
+                    append(" • Fast Ad-Block ON")
+                } else {
+                    append(" • Shield ")
+                    append(if (settings.trackerShieldEnabled) "ON" else "OFF")
+                }
+            }
             SettingsDropdownGroup(
                 title = stringResource(R.string.settings_group_privacy),
-                summary = "${settings.searchEngine.label} • Shield ${if (settings.trackerShieldEnabled) "ON" else "OFF"}",
+                summary = privacySummary,
                 icon = Icons.Rounded.Shield,
                 accentColor = EmeraldSafe,
                 expanded = expandedGroup == SettingsGroup.PRIVACY,
@@ -1433,6 +1450,15 @@ private fun SettingsPanelContent(
                 }
 
                 HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = stringResource(R.string.settings_fast_adblock_title),
+                    subtitle = stringResource(R.string.settings_fast_adblock_subtitle),
+                    checked = settings.fastAdBlockEnabled,
+                    accentColor = EmberOrange,
+                    onToggle = { onSetFastAdBlockEnabled(!settings.fastAdBlockEnabled) },
+                )
 
                 SettingsToggleRow(
                     icon = Icons.Rounded.Shield,
@@ -1654,7 +1680,7 @@ private fun SettingsPanelContent(
 }
 
 @Composable
-private fun SettingsDropdownGroup(
+internal fun SettingsDropdownGroup(
     title: String,
     summary: String,
     icon: ImageVector,

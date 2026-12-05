@@ -22,10 +22,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,6 +76,13 @@ import com.example.viewmodel.HomeCardSize
 import com.example.viewmodel.HomeGridColumns
 import com.example.viewmodel.HomeWallpaper
 
+private enum class CustomizeHomeGroup {
+    WALLPAPER,
+    SECTIONS,
+    LAYOUT,
+    SHORTCUTS,
+}
+
 @Composable
 fun CustomizeHomePanelContent(
     settings: BrowserSettings,
@@ -86,20 +97,39 @@ fun CustomizeHomePanelContent(
     onEditShortcutClick: (BookmarkEntity) -> Unit,
     onDeleteShortcut: (Long) -> Unit,
 ) {
+    var expandedGroup by remember { mutableStateOf<CustomizeHomeGroup?>(null) }
+
+    fun toggleGroup(group: CustomizeHomeGroup) {
+        expandedGroup = if (expandedGroup == group) null else group
+    }
+
+    val visibleSectionNames = buildList {
+        if (settings.showHomeClock) add("Clock")
+        if (settings.showHomeQuickActions) add("Quick Actions")
+        if (settings.showHomeRecents) add("Recents")
+    }
+    val sectionsSummary = if (visibleSectionNames.isEmpty()) {
+        "All hidden"
+    } else {
+        visibleSectionNames.joinToString(" • ")
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("customize_home_list"),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 1. Background Theme & Wallpaper
-        item(key = "customize_wallpapers") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Background & Wallpaper",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextSecondary,
-                )
+        item(key = "customize_group_wallpaper") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.home_group_wallpaper),
+                summary = "${settings.homeWallpaper.label} • ${settings.homeWallpaper.subtitle}",
+                icon = Icons.Rounded.Palette,
+                expanded = expandedGroup == CustomizeHomeGroup.WALLPAPER,
+                onToggle = { toggleGroup(CustomizeHomeGroup.WALLPAPER) },
+                testTag = "customize_group_wallpaper",
+            ) {
                 val rows = HomeWallpaper.entries.chunked(2)
                 rows.forEach { rowItems ->
                     Row(
@@ -122,14 +152,16 @@ fun CustomizeHomePanelContent(
             }
         }
 
-        // 2. Visible Sections
-        item(key = "customize_sections") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Home Sections",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextSecondary,
-                )
+        // 2. Visible Home Sections
+        item(key = "customize_group_sections") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.home_group_sections),
+                summary = sectionsSummary,
+                icon = Icons.Rounded.Tune,
+                expanded = expandedGroup == CustomizeHomeGroup.SECTIONS,
+                onToggle = { toggleGroup(CustomizeHomeGroup.SECTIONS) },
+                testTag = "customize_group_sections",
+            ) {
                 HomeToggleItem(
                     title = "Show Live Clock",
                     subtitle = "Minimal time & date in header",
@@ -155,8 +187,15 @@ fun CustomizeHomePanelContent(
         }
 
         // 3. Grid Layout & Tile Size
-        item(key = "customize_grid") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item(key = "customize_group_layout") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.home_group_layout),
+                summary = "${settings.homeCardSize.label} tiles • ${settings.homeGridColumns.label}",
+                icon = Icons.Rounded.GridView,
+                expanded = expandedGroup == CustomizeHomeGroup.LAYOUT,
+                onToggle = { toggleGroup(CustomizeHomeGroup.LAYOUT) },
+                testTag = "customize_group_layout",
+            ) {
                 Text(
                     text = "Shortcut Card Size",
                     style = MaterialTheme.typography.labelLarge,
@@ -176,7 +215,8 @@ fun CustomizeHomePanelContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
                 Text(
                     text = "Grid Columns",
                     style = MaterialTheme.typography.labelLarge,
@@ -199,80 +239,81 @@ fun CustomizeHomePanelContent(
         }
 
         // 4. Speed Dial Shortcuts Manager
-        item(key = "customize_shortcuts_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        item(key = "customize_group_shortcuts") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.home_group_shortcuts),
+                summary = "${bookmarks.size} pinned shortcuts",
+                icon = Icons.Rounded.Bookmark,
+                accentColor = EmeraldSafe,
+                expanded = expandedGroup == CustomizeHomeGroup.SHORTCUTS,
+                onToggle = { toggleGroup(CustomizeHomeGroup.SHORTCUTS) },
+                testTag = "customize_group_shortcuts",
             ) {
-                Text(
-                    text = "Speed Dial Shortcuts (${bookmarks.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextSecondary,
-                )
                 TvActionPill(
-                    label = "Add",
+                    label = stringResource(R.string.home_add_shortcut),
                     icon = Icons.Rounded.Add,
                     selected = true,
                     onClick = onAddShortcutClick,
-                    modifier = Modifier.testTag("customize_add_shortcut_btn"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("customize_add_shortcut_btn"),
                 )
-            }
-        }
 
-        items(bookmarks, key = { "shortcut_${it.id}" }) { bookmark ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = ElevatedSlate.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(Color(bookmark.accentColorArgb), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center,
+                bookmarks.forEach { bookmark ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ElevatedSlate.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = bookmark.monogram,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(Color(bookmark.accentColorArgb), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = bookmark.monogram,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bookmark.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = bookmark.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TvIconButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = "Edit ${bookmark.title}",
+                                onClick = { onEditShortcutClick(bookmark) },
+                                size = 38.dp,
+                            )
+                            TvIconButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove ${bookmark.title}",
+                                onClick = { onDeleteShortcut(bookmark.id) },
+                                size = 38.dp,
+                                focusColor = CrimsonAlert,
+                            )
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = bookmark.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = bookmark.url,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TvIconButton(
-                        icon = Icons.Rounded.Edit,
-                        contentDescription = "Edit ${bookmark.title}",
-                        onClick = { onEditShortcutClick(bookmark) },
-                        size = 38.dp,
-                    )
-                    TvIconButton(
-                        icon = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Remove ${bookmark.title}",
-                        onClick = { onDeleteShortcut(bookmark.id) },
-                        size = 38.dp,
-                        focusColor = CrimsonAlert,
-                    )
                 }
             }
         }

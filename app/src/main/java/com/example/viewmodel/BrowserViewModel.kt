@@ -9,6 +9,7 @@ import com.example.data.BrowserRepository
 import com.example.data.DownloadEntity
 import com.example.downloads.FoxDownloadManager
 import com.example.downloads.LiveTransferMetrics
+import com.example.gecko.ExtensionCatalog
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.GeckoExtensionManager
 import com.example.gecko.GeckoStorageCleaner
@@ -17,6 +18,7 @@ import com.example.remote.RemoteAction
 import com.example.remote.RemoteKeyBinding
 import com.example.remote.RemoteKeyRegistry
 import com.example.remote.RemotePressType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,12 +31,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.net.InetAddress
 
 class BrowserViewModel(
     private val repository: BrowserRepository,
     private val extensionManager: GeckoExtensionManager,
     private val downloadManager: FoxDownloadManager,
     private val storageCleaner: GeckoStorageCleaner,
+    private val isLowRamMode: Boolean = false,
 ) : ViewModel() {
 
     private val initialTab = BrowserTab()
@@ -134,18 +138,39 @@ class BrowserViewModel(
                 _uiState.update { it.copy(extensionError = err) }
             }
         }
-        // Auto-install uBlock Origin on first launch once persisted preferences load
+        // Pre-resolve active search engine DNS, sync built-in Fast TV Ad-Blocker, and avoid heavy
+        // uBlock auto-install on 2GB TVs (auto-enabling zero-JS Fast TV Ad-Blocker instead).
         viewModelScope.launch {
             val initialSettings = repository.settings.first()
-            extensionManager.autoInstallUblockIfNeeded(
-                alreadyCompleted = initialSettings.ublockAutoInstallCompleted,
-                onCompleted = {
-                    viewModelScope.launch {
-                        repository.setUblockAutoInstallCompleted(true)
-                    }
-                },
-                onStatus = { msg -> showStatus(msg) },
-            )
+            prewarmSearchEngineDns(initialSettings.searchEngine)
+            val effectiveFastAdBlock = if (!initialSettings.fastAdBlockConfigured) {
+                repository.setFastAdBlockEnabled(isLowRamMode)
+                isLowRamMode
+            } else {
+                initialSettings.fastAdBlockEnabled
+            }
+            extensionManager.syncFastAdBlocker(effectiveFastAdBlock)
+            if (!isLowRamMode) {
+                delay(4000L)
+                extensionManager.autoInstallUblockIfNeeded(
+                    alreadyCompleted = initialSettings.ublockAutoInstallCompleted,
+                    onCompleted = {
+                        viewModelScope.launch {
+                            repository.setUblockAutoInstallCompleted(true)
+                        }
+                    },
+                    onStatus = { msg -> showStatus(msg) },
+                )
+            }
+        }
+    }
+
+    private fun prewarmSearchEngineDns(engine: SearchEngine) {
+        val host = runCatching { Uri.parse(engine.searchUrlTemplate.replace("%s", "a")).host }
+            .getOrNull()
+            ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { InetAddress.getAllByName(host) }
         }
     }
 
@@ -229,6 +254,9 @@ class BrowserViewModel(
     }
 
     fun setEditingAddress(editing: Boolean) {
+        if (editing) {
+            prewarmSearchEngineDns(_uiState.value.settings.searchEngine)
+        }
         _uiState.update { state ->
             state.copy(
                 isEditingAddress = editing,
@@ -707,6 +735,10 @@ class BrowserViewModel(
     }
 
     fun setExtensionEnabled(extensionId: String, enabled: Boolean) {
+        if (extensionId.equals(ExtensionCatalog.FAST_ADBLOCK_ID, ignoreCase = true)) {
+            setFastAdBlockEnabled(enabled)
+            return
+        }
         extensionManager.setExtensionEnabled(extensionId, enabled) { msg ->
             showStatus(msg)
         }
@@ -788,6 +820,7 @@ class BrowserViewModel(
     }
 
     fun setSearchEngine(engine: SearchEngine) {
+        prewarmSearchEngineDns(engine)
         viewModelScope.launch { repository.setSearchEngine(engine) }
     }
 
@@ -810,6 +843,32 @@ class BrowserViewModel(
         viewModelScope.launch {
             repository.setTrackerShield(enabled)
             showStatus(if (enabled) "Tracking Shield ON" else "Tracking Shield OFF")
+        }
+    }
+
+    fun setFastAdBlockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setFastAdBlockEnabled(enabled)
+            extensionManager.syncFastAdBlocker(enabled)
+            showStatus(
+                if (enabled) "Fast TV Ad-Blocker ON (Zero-JS)"
+                else "Fast TV Ad-Blocker OFF"
+            )
+        }
+    }
+
+    fun switchToFastAdBlockMode() {
+        viewModelScope.launch {
+            repository.setTrackerShield(true)
+            repository.setFastAdBlockEnabled(true)
+            val ublockActive = _uiState.value.installedExtensions.any {
+                it.id.equals(ExtensionCatalog.UBLOCK_ORIGIN_ID, ignoreCase = true) && it.enabled
+            }
+            if (ublockActive) {
+                extensionManager.setExtensionEnabled(ExtensionCatalog.UBLOCK_ORIGIN_ID, false) {}
+            }
+            extensionManager.syncFastAdBlocker(true)
+            showStatus("Switched to Fast TV Ad-Blocker")
         }
     }
 
@@ -1621,6 +1680,7 @@ class BrowserViewModel(
             extensionManager: GeckoExtensionManager,
             downloadManager: FoxDownloadManager,
             storageCleaner: GeckoStorageCleaner,
+            isLowRamMode: Boolean = false,
         ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -1630,6 +1690,7 @@ class BrowserViewModel(
                         extensionManager = extensionManager,
                         downloadManager = downloadManager,
                         storageCleaner = storageCleaner,
+                        isLowRamMode = isLowRamMode,
                     ) as T
                 }
             }

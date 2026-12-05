@@ -9,10 +9,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -163,9 +167,20 @@ fun GeckoBrowserViewport(
         }
     }
 
-    // Pause background sessions when Home is displayed or tabs switch to prevent OOM kills
+    // Silently pre-warm Gecko's content process while on Home so the first search loads fast
     LaunchedEffect(activeTab.id, activeTab.isHome) {
-        sessionPool.setActiveTab(if (activeTab.isHome) null else activeTab.id)
+        if (activeTab.isHome) {
+            delay(300L)
+            sessionPool.prewarm(
+                tabId = activeTab.id,
+                isPrivate = activeTab.isPrivate,
+                desktopMode = latestDesktopMode,
+                trackerShieldEnabled = latestTrackerShield,
+            )
+            sessionPool.setActiveTab(null)
+        } else {
+            sessionPool.setActiveTab(activeTab.id)
+        }
     }
 
     // Hibernate all background tabs immediately when Android 9 TV reports memory pressure
@@ -221,7 +236,25 @@ fun GeckoBrowserViewport(
             }
 
             when (command) {
-                is WebCommand.LoadUrl -> session.loadUri(command.url)
+                is WebCommand.LoadUrl -> {
+                    // Activate foreground priority and attach to visible GeckoView BEFORE loadUri
+                    // so Gecko never stalls on background priority or mid-load compositor rebind.
+                    sessionPool.setActiveTab(command.tabId)
+                    if (command.tabId == latestActiveTab.id) {
+                        geckoViewRef?.let { gv ->
+                            if (gv.visibility != android.view.View.VISIBLE) {
+                                gv.visibility = android.view.View.VISIBLE
+                            }
+                            if (gv.session !== session) {
+                                runCatching {
+                                    if (gv.session != null) gv.releaseSession()
+                                    gv.setSession(session)
+                                }
+                            }
+                        }
+                    }
+                    session.loadUri(command.url)
+                }
                 is WebCommand.GoBack -> session.goBack()
                 is WebCommand.GoForward -> session.goForward()
                 is WebCommand.Reload -> session.reload()
@@ -369,10 +402,7 @@ fun GeckoBrowserViewport(
                     isFocusableInTouchMode = true
                     coverUntilFirstPaint(android.graphics.Color.parseColor("#0E0F1A"))
                     // Reclaim TV remote D-pad control if a CAPTCHA iframe or element grabs native focus
-                    setOnKeyListener { _, keyCode, event ->
-                        if (latestActiveTab.isHome || latestIsOverlayActive || latestIsToolbarFocused) {
-                            return@setOnKeyListener false
-                        }
+                    setOnKeyListener { view, keyCode, event ->
                         val isDpadDir = keyCode == KeyEvent.KEYCODE_DPAD_UP ||
                             keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                             keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
@@ -380,6 +410,14 @@ fun GeckoBrowserViewport(
                         val isSelect = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                             keyCode == KeyEvent.KEYCODE_ENTER ||
                             keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+                        if (latestIsOverlayActive) {
+                            view.clearFocus()
+                            return@setOnKeyListener isDpadDir || isSelect
+                        }
+                        if (latestActiveTab.isHome || latestIsToolbarFocused) {
+                            return@setOnKeyListener false
+                        }
 
                         if (isDpadDir) {
                             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -402,6 +440,17 @@ fun GeckoBrowserViewport(
             },
             update = { gv ->
                 geckoViewRef = gv
+                val blockNativeFocus = isOverlayActive || activeTab.isHome
+                gv.isFocusable = false
+                gv.isFocusableInTouchMode = !blockNativeFocus
+                gv.descendantFocusability = if (blockNativeFocus) {
+                    ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                } else {
+                    ViewGroup.FOCUS_AFTER_DESCENDANTS
+                }
+                if (blockNativeFocus && gv.hasFocus()) {
+                    gv.clearFocus()
+                }
                 val desiredVisibility = if (activeSession == null) {
                     android.view.View.INVISIBLE
                 } else {
@@ -433,6 +482,45 @@ fun GeckoBrowserViewport(
             isPrivate = activeTab.isPrivate,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Subtle non-blocking loading indicator while waiting for first paint on slow TV connections
+        AnimatedVisibility(
+            visible = !activeTab.isHome &&
+                activeTab.isLoading &&
+                activeTab.progress < 75 &&
+                !isFullscreenVideo &&
+                !isOverlayActive,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MidnightSlate.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, focusBorderColor.copy(alpha = 0.65f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier.testTag("web_loading_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = focusBorderColor,
+                    )
+                    Text(
+                        text = if (activeTab.progress > 15) "Loading ${activeTab.progress}%…" else "Loading…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
 
         // One-time bottom remote tip shown once on the user's first webpage visit, then hidden forever
         AnimatedVisibility(

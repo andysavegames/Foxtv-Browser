@@ -60,7 +60,13 @@ class MainActivity : ComponentActivity() {
         val extensionManager = GeckoExtensionManager(applicationContext, geckoRuntime)
         val downloadManager = FoxDownloadManager(applicationContext, db.downloadDao())
         val storageCleaner = GeckoStorageCleaner(applicationContext, geckoRuntime)
-        BrowserViewModel.factory(repository, extensionManager, downloadManager, storageCleaner)
+        BrowserViewModel.factory(
+            repository = repository,
+            extensionManager = extensionManager,
+            downloadManager = downloadManager,
+            storageCleaner = storageCleaner,
+            isLowRamMode = memoryProfile.isLowRamMode,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

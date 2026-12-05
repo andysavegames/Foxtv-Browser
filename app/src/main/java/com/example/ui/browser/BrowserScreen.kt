@@ -287,14 +287,14 @@ fun BrowserScreen(
         handleBackAction()
     }
 
-    val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE ||
-        state.showAddShortcutDialog ||
+    val isModalBlockingDrawer = state.showAddShortcutDialog ||
         state.pendingDownload != null ||
         state.pendingDeleteDownload != null ||
         state.pendingExtensionPrompt != null ||
         state.isCapturingRemoteKey ||
         state.editingRemoteKeySlot != null ||
         voiceState.isActive
+    val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE || isModalBlockingDrawer
     val isOverlayActive = isBackgroundBlocked || state.isEditingAddress
 
     val hideToolbar = state.isFullscreenVideo ||
@@ -605,6 +605,8 @@ fun BrowserScreen(
             onSetSearchEngine = viewModel::setSearchEngine,
             onSetDesktopMode = viewModel::setDesktopMode,
             onSetTrackerShield = viewModel::setTrackerShield,
+            onSetFastAdBlockEnabled = viewModel::setFastAdBlockEnabled,
+            onSwitchToFastAdBlock = viewModel::switchToFastAdBlockMode,
             onAdjustZoom = viewModel::adjustTextZoom,
             onSetUiScalePercent = viewModel::setUiScalePercent,
             onAdjustUiScale = viewModel::adjustUiScale,
@@ -623,6 +625,16 @@ fun BrowserScreen(
             onEditRemoteKeySlot = viewModel::openRemoteActionPicker,
             onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
             onShowStatus = viewModel::showStatus,
+            modifier = if (isModalBlockingDrawer) {
+                Modifier
+                    .focusProperties {
+                        canFocus = false
+                        enter = { FocusRequester.Cancel }
+                    }
+                    .focusGroup()
+            } else {
+                Modifier
+            },
         )
 
         // TV-Native Extension Permission Approval Modal
@@ -735,6 +747,7 @@ fun BrowserScreen(
         AnimatedVisibility(
             visible = state.downloadPopup != null &&
                 state.activePanel != BrowserPanel.DOWNLOADS &&
+                !isModalBlockingDrawer &&
                 !state.isFullscreenVideo,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),

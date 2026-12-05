@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -37,6 +38,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,17 +61,26 @@ import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.EmeraldSafe
 import com.example.ui.theme.ObsidianMidnight
+import com.example.ui.theme.SolarAmber
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvFocusableSurface
 import com.example.ui.tv.TvIconButton
 
+private enum class ExtensionsGroup {
+    INSTALLED,
+    FEATURED,
+    CUSTOM,
+}
+
 @Composable
 fun ExtensionsPanelContent(
     installedExtensions: List<InstalledExtensionUi>,
     installingKeys: Set<String>,
     extensionError: String?,
+    isLowRamMode: Boolean,
+    fastAdBlockEnabled: Boolean,
     onInstallFeatured: (FeaturedExtension) -> Unit,
     onInstallExtensionFile: (Uri) -> Unit,
     onInstallExtensionFolder: (Uri) -> Unit,
@@ -74,9 +88,37 @@ fun ExtensionsPanelContent(
     onTogglePrivate: (extensionId: String, allowed: Boolean) -> Unit,
     onOpenOptions: (InstalledExtensionUi) -> Unit,
     onUninstall: (extensionId: String) -> Unit,
+    onSwitchToFastAdBlock: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     val isCustomInstalling = GeckoExtensionManager.CUSTOM_INSTALL_KEY in installingKeys
+    var expandedGroup by remember { mutableStateOf<ExtensionsGroup?>(null) }
+
+    fun toggleGroup(group: ExtensionsGroup) {
+        expandedGroup = if (expandedGroup == group) null else group
+    }
+
+    val isUblockActive = installedExtensions.any {
+        it.id.equals(ExtensionCatalog.UBLOCK_ORIGIN_ID, ignoreCase = true) && it.enabled
+    }
+
+    val activeInstalledCount = installedExtensions.count { it.enabled }
+    val installedSummary = if (installedExtensions.isEmpty()) {
+        if (fastAdBlockEnabled) "Fast TV Ad-Blocker ON" else stringResource(R.string.extensions_empty_title)
+    } else {
+        "${installedExtensions.size} installed • $activeInstalledCount active"
+    }
+
+    val installedFeaturedCount = ExtensionCatalog.featured.count { featured ->
+        installedExtensions.any { it.id.equals(featured.id, ignoreCase = true) }
+    }
+    val featuredSummary = "${ExtensionCatalog.featured.size} TV add-ons • $installedFeaturedCount installed"
+
+    val customSummary = if (isCustomInstalling) {
+        stringResource(R.string.extensions_installing)
+    } else {
+        "From .xpi / .zip file or folder"
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -98,11 +140,11 @@ fun ExtensionsPanelContent(
         modifier = Modifier
             .fillMaxSize()
             .testTag("extensions_panel_list"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Error Banner (if install failed or offline)
         if (!extensionError.isNullOrBlank()) {
-            item {
+            item(key = "extensions_error_banner") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = CrimsonAlert.copy(alpha = 0.14f),
@@ -132,147 +174,196 @@ fun ExtensionsPanelContent(
             }
         }
 
-        // Featured One-Click TV Add-ons (uBlock Origin & SponsorBlock)
-        item {
-            Text(
-                text = stringResource(R.string.extensions_featured_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-            )
-        }
-
-        items(ExtensionCatalog.featured, key = { "featured_${it.id}" }) { featured ->
-            val installed = installedExtensions.any { it.id.equals(featured.id, ignoreCase = true) }
-            val installing = featured.id in installingKeys
-            FeaturedExtensionCard(
-                featured = featured,
-                isInstalled = installed,
-                isInstalling = installing,
-                onInstall = { onInstallFeatured(featured) },
-            )
-        }
-
-        // Install Custom Extension via Android File Manager (File or Folder)
-        item(key = "extensions_custom_file_manager") {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.extensions_local_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ElevatedSlate,
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Low-RAM 2GB TV Speed Tip when heavy uBlock Origin is currently enabled
+        if (isLowRamMode && isUblockActive) {
+            item(key = "extensions_low_ram_speed_tip") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SolarAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("extensions_low_ram_speed_tip"),
                 ) {
-                    Text(
-                        text = stringResource(R.string.extensions_local_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                    )
-
-                    if (isCustomInstalling) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp,
-                                color = EmberOrange,
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = SolarAmber,
+                                modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = stringResource(R.string.extensions_installing),
+                                text = stringResource(R.string.extensions_low_ram_tip_title),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = EmberOrange,
+                                color = SolarAmber,
                             )
                         }
-                    } else {
-                        TvActionPill(
-                            label = stringResource(R.string.extensions_pick_file),
-                            icon = Icons.Rounded.InsertDriveFile,
-                            selected = true,
-                            focusColor = EmberOrange,
-                            onClick = {
-                                runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("custom_extension_pick_file_button"),
+                        Text(
+                            text = stringResource(R.string.extensions_low_ram_tip_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         TvActionPill(
-                            label = stringResource(R.string.extensions_pick_folder),
-                            icon = Icons.Rounded.FolderOpen,
-                            focusColor = AuroraViolet,
-                            onClick = {
-                                runCatching { folderPickerLauncher.launch(null) }
-                            },
+                            label = stringResource(R.string.extensions_switch_fast_mode),
+                            icon = Icons.Rounded.Bolt,
+                            selected = true,
+                            focusColor = EmberOrange,
+                            onClick = onSwitchToFastAdBlock,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("custom_extension_pick_folder_button"),
+                                .testTag("switch_to_fast_adblock_btn"),
                         )
                     }
                 }
             }
         }
 
-        // Installed Extensions Section
-        item {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${stringResource(R.string.extensions_installed_section)} (${installedExtensions.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-            )
+        // 1. Installed Extensions Group (Top)
+        item(key = "extensions_group_installed") {
+            SettingsDropdownGroup(
+                title = "${stringResource(R.string.extensions_installed_section)} (${installedExtensions.size})",
+                summary = installedSummary,
+                icon = Icons.Rounded.Extension,
+                accentColor = EmeraldSafe,
+                expanded = expandedGroup == ExtensionsGroup.INSTALLED,
+                onToggle = { toggleGroup(ExtensionsGroup.INSTALLED) },
+                testTag = "extensions_group_installed",
+            ) {
+                if (installedExtensions.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.extensions_empty_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.extensions_empty_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                        )
+                    }
+                } else {
+                    installedExtensions.forEach { extension ->
+                        InstalledExtensionCard(
+                            extension = extension,
+                            onToggleEnabled = { onToggleEnabled(extension.id, !extension.enabled) },
+                            onTogglePrivate = {
+                                onTogglePrivate(extension.id, !extension.allowedInPrivateBrowsing)
+                            },
+                            onOpenOptions = { onOpenOptions(extension) },
+                            onUninstall = { onUninstall(extension.id) },
+                        )
+                    }
+                }
+            }
         }
 
-        if (installedExtensions.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp, horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Extension,
-                        contentDescription = null,
-                        tint = TextMuted,
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.extensions_empty_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.extensions_empty_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
+        // 2. Featured One-Click TV Add-ons Group (Middle)
+        item(key = "extensions_group_featured") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.extensions_featured_section),
+                summary = featuredSummary,
+                icon = Icons.Rounded.Shield,
+                accentColor = EmberOrange,
+                expanded = expandedGroup == ExtensionsGroup.FEATURED,
+                onToggle = { toggleGroup(ExtensionsGroup.FEATURED) },
+                testTag = "extensions_group_featured",
+            ) {
+                ExtensionCatalog.featured.forEach { featured ->
+                    val installed = installedExtensions.any { it.id.equals(featured.id, ignoreCase = true) }
+                    val installing = featured.id in installingKeys
+                    val showLowRamHint = isLowRamMode && featured.slug == "ublock-origin"
+                    FeaturedExtensionCard(
+                        featured = featured,
+                        isInstalled = installed,
+                        isInstalling = installing,
+                        showLowRamHint = showLowRamHint,
+                        onInstall = { onInstallFeatured(featured) },
                     )
                 }
             }
-        } else {
-            items(installedExtensions, key = { "installed_${it.id}" }) { extension ->
-                InstalledExtensionCard(
-                    extension = extension,
-                    onToggleEnabled = { onToggleEnabled(extension.id, !extension.enabled) },
-                    onTogglePrivate = {
-                        onTogglePrivate(extension.id, !extension.allowedInPrivateBrowsing)
-                    },
-                    onOpenOptions = { onOpenOptions(extension) },
-                    onUninstall = { onUninstall(extension.id) },
+        }
+
+        // 3. Install Custom Extension via Android File Manager Group (Last)
+        item(key = "extensions_group_custom") {
+            SettingsDropdownGroup(
+                title = stringResource(R.string.extensions_local_section),
+                summary = customSummary,
+                icon = Icons.Rounded.FolderOpen,
+                accentColor = AuroraViolet,
+                expanded = expandedGroup == ExtensionsGroup.CUSTOM,
+                onToggle = { toggleGroup(ExtensionsGroup.CUSTOM) },
+                testTag = "extensions_group_custom",
+            ) {
+                Text(
+                    text = stringResource(R.string.extensions_local_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
                 )
+
+                if (isCustomInstalling) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = EmberOrange,
+                        )
+                        Text(
+                            text = stringResource(R.string.extensions_installing),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmberOrange,
+                        )
+                    }
+                } else {
+                    TvActionPill(
+                        label = stringResource(R.string.extensions_pick_file),
+                        icon = Icons.Rounded.InsertDriveFile,
+                        selected = true,
+                        focusColor = EmberOrange,
+                        onClick = {
+                            runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_extension_pick_file_button"),
+                    )
+                    TvActionPill(
+                        label = stringResource(R.string.extensions_pick_folder),
+                        icon = Icons.Rounded.FolderOpen,
+                        focusColor = AuroraViolet,
+                        onClick = {
+                            runCatching { folderPickerLauncher.launch(null) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_extension_pick_folder_button"),
+                    )
+                }
             }
         }
     }
@@ -283,6 +374,7 @@ private fun FeaturedExtensionCard(
     featured: FeaturedExtension,
     isInstalled: Boolean,
     isInstalling: Boolean,
+    showLowRamHint: Boolean,
     onInstall: () -> Unit,
 ) {
     val accent = Color(featured.accentColorArgb)
@@ -321,7 +413,10 @@ private fun FeaturedExtensionCard(
                 )
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = featured.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -336,6 +431,15 @@ private fun FeaturedExtensionCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (showLowRamHint) {
+                    Text(
+                        text = stringResource(R.string.extensions_heavy_low_ram_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SolarAmber,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             when {
@@ -424,6 +528,10 @@ private fun InstalledExtensionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val isFastNative = extension.id.equals(
+                        ExtensionCatalog.FAST_ADBLOCK_ID,
+                        ignoreCase = true,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = extension.name,
@@ -432,8 +540,13 @@ private fun InstalledExtensionCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val metaSubtitle = if (isFastNative) {
+                            "${stringResource(R.string.extensions_fast_native_badge)} • ${if (extension.enabled) "Active" else "Paused"}"
+                        } else {
+                            "v${extension.version} • ${if (extension.enabled) "Active" else "Paused"}"
+                        }
                         Text(
-                            text = "v${extension.version} • ${if (extension.enabled) "Active" else "Paused"}",
+                            text = metaSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (extension.enabled) EmeraldSafe else TextMuted,
                         )

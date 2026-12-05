@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,12 +48,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -61,6 +71,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.downloads.FoxDownloadManager
 import com.example.ui.theme.AuroraViolet
@@ -502,6 +515,7 @@ private fun DownloadItemCard(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DownloadPromptDialog(
     request: PendingDownloadRequest,
@@ -512,22 +526,58 @@ fun DownloadPromptDialog(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primaryFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(request.url) {
-        runCatching { primaryFocusRequester.requestFocus() }
-    }
+    val builtInFocusRequester = remember { FocusRequester() }
+    val abdmFocusRequester = remember { FocusRequester() }
+    val cancelFocusRequester = remember { FocusRequester() }
+    var hasFocusInside by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ObsidianMidnight.copy(alpha = 0.78f))
-            .testTag("download_prompt_dialog"),
-        contentAlignment = Alignment.Center,
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
     ) {
+        LaunchedEffect(request) {
+            withFrameNanos { }
+            runCatching { builtInFocusRequester.requestFocus() }
+            delay(120L)
+            if (!hasFocusInside) {
+                runCatching { builtInFocusRequester.requestFocus() }
+            }
+        }
+
         Surface(
-            modifier = Modifier
+            modifier = modifier
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(min = 310.dp, max = 500.dp)
-                .fillMaxWidth(0.9f),
+                .fillMaxWidth(0.9f)
+                .testTag("download_prompt_dialog")
+                .onFocusChanged { hasFocusInside = it.hasFocus }
+                .focusProperties {
+                    exit = { FocusRequester.Cancel }
+                }
+                .focusGroup()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.key == Key.Back || keyEvent.key == Key.Escape) {
+                        if (keyEvent.type == KeyEventType.KeyUp) {
+                            onCancel()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasFocusInside && keyEvent.type == KeyEventType.KeyDown) {
+                        val isDpad = keyEvent.key == Key.DirectionUp ||
+                            keyEvent.key == Key.DirectionDown ||
+                            keyEvent.key == Key.DirectionLeft ||
+                            keyEvent.key == Key.DirectionRight
+                        if (isDpad) {
+                            runCatching { builtInFocusRequester.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                },
             shape = RoundedCornerShape(24.dp),
             color = MidnightSlate,
             border = BorderStroke(1.5.dp, EmberOrange.copy(alpha = 0.65f)),
@@ -606,7 +656,13 @@ fun DownloadPromptDialog(
                         onClick = onDownloadBuiltIn,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(primaryFocusRequester)
+                            .focusRequester(builtInFocusRequester)
+                            .focusProperties {
+                                up = builtInFocusRequester
+                                down = abdmFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_prompt_builtin_btn"),
                     )
                     TvActionPill(
@@ -620,6 +676,13 @@ fun DownloadPromptDialog(
                         onClick = onSendToAbdm,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(abdmFocusRequester)
+                            .focusProperties {
+                                up = builtInFocusRequester
+                                down = cancelFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_prompt_abdm_btn"),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -629,6 +692,13 @@ fun DownloadPromptDialog(
                         focusColor = TextSecondary,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(cancelFocusRequester)
+                            .focusProperties {
+                                up = abdmFocusRequester
+                                down = cancelFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_prompt_cancel_btn"),
                     )
                 }
@@ -637,6 +707,7 @@ fun DownloadPromptDialog(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DownloadDeleteConfirmDialog(
     item: DownloadUiItem,
@@ -645,22 +716,58 @@ fun DownloadDeleteConfirmDialog(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primaryFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(item.id) {
-        runCatching { primaryFocusRequester.requestFocus() }
-    }
+    val historyOnlyFocusRequester = remember { FocusRequester() }
+    val permanentFocusRequester = remember { FocusRequester() }
+    val cancelFocusRequester = remember { FocusRequester() }
+    var hasFocusInside by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ObsidianMidnight.copy(alpha = 0.78f))
-            .testTag("download_delete_dialog"),
-        contentAlignment = Alignment.Center,
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
     ) {
+        LaunchedEffect(item.id) {
+            withFrameNanos { }
+            runCatching { historyOnlyFocusRequester.requestFocus() }
+            delay(120L)
+            if (!hasFocusInside) {
+                runCatching { historyOnlyFocusRequester.requestFocus() }
+            }
+        }
+
         Surface(
-            modifier = Modifier
+            modifier = modifier
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(min = 300.dp, max = 460.dp)
-                .fillMaxWidth(0.9f),
+                .fillMaxWidth(0.9f)
+                .testTag("download_delete_dialog")
+                .onFocusChanged { hasFocusInside = it.hasFocus }
+                .focusProperties {
+                    exit = { FocusRequester.Cancel }
+                }
+                .focusGroup()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.key == Key.Back || keyEvent.key == Key.Escape) {
+                        if (keyEvent.type == KeyEventType.KeyUp) {
+                            onCancel()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasFocusInside && keyEvent.type == KeyEventType.KeyDown) {
+                        val isDpad = keyEvent.key == Key.DirectionUp ||
+                            keyEvent.key == Key.DirectionDown ||
+                            keyEvent.key == Key.DirectionLeft ||
+                            keyEvent.key == Key.DirectionRight
+                        if (isDpad) {
+                            runCatching { historyOnlyFocusRequester.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                },
             shape = RoundedCornerShape(24.dp),
             color = MidnightSlate,
             border = BorderStroke(1.5.dp, CrimsonAlert.copy(alpha = 0.6f)),
@@ -711,7 +818,13 @@ fun DownloadDeleteConfirmDialog(
                         onClick = onDeleteHistoryOnly,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(primaryFocusRequester)
+                            .focusRequester(historyOnlyFocusRequester)
+                            .focusProperties {
+                                up = historyOnlyFocusRequester
+                                down = permanentFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_delete_history_btn"),
                     )
                     TvActionPill(
@@ -721,6 +834,13 @@ fun DownloadDeleteConfirmDialog(
                         onClick = onDeletePermanent,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(permanentFocusRequester)
+                            .focusProperties {
+                                up = historyOnlyFocusRequester
+                                down = cancelFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_delete_permanent_btn"),
                     )
                     TvActionPill(
@@ -729,6 +849,13 @@ fun DownloadDeleteConfirmDialog(
                         onClick = onCancel,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(cancelFocusRequester)
+                            .focusProperties {
+                                up = permanentFocusRequester
+                                down = cancelFocusRequester
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("download_delete_cancel_btn"),
                     )
                 }

@@ -110,7 +110,13 @@ class GeckoExtensionManager(
                 val resolved = list.orEmpty().distinctBy { it.id }
                 rawExtensions.clear()
                 resolved.forEach { ext -> rawExtensions[ext.id] = ext }
-                val uiItems = resolved.map { it.toUiModel() }.sortedBy { it.name.lowercase() }
+                val uiItems = resolved
+                    .map { it.toUiModel() }
+                    .sortedWith(
+                        compareByDescending<InstalledExtensionUi> {
+                            it.id.equals(ExtensionCatalog.FAST_ADBLOCK_ID, ignoreCase = true)
+                        }.thenBy { it.name.lowercase() }
+                    )
                 _extensions.value = uiItems
                 onLoaded?.invoke(uiItems)
             },
@@ -118,6 +124,83 @@ class GeckoExtensionManager(
                 _errorMessage.value = error?.message ?: "Unable to read installed extensions"
             },
         )
+    }
+
+    /**
+     * Installs (if needed) and enables/disables FoxTV's bundled zero-JS Manifest V3
+     * declarativeNetRequest ad blocker, and synchronizes Gecko's native Strict Anti-Tracking level.
+     */
+    fun syncFastAdBlocker(
+        enabled: Boolean,
+        onCompleted: ((Boolean) -> Unit)? = null,
+    ) {
+        GeckoRuntimeHolder.updateAntiTrackingStrength(runtime, strict = enabled)
+        if (enabled) {
+            controller.ensureBuiltIn(
+                ExtensionCatalog.FAST_ADBLOCK_ASSET_URI,
+                ExtensionCatalog.FAST_ADBLOCK_ID,
+            ).accept(
+                { ext ->
+                    if (ext == null) {
+                        refreshInstalledExtensions()
+                        onCompleted?.invoke(false)
+                        return@accept
+                    }
+                    rawExtensions[ext.id] = ext
+                    val enableResult = if (ext.metaData.enabled) {
+                        GeckoResult.fromValue(ext)
+                    } else {
+                        controller.enable(ext, WebExtensionController.EnableSource.USER)
+                    }
+                    enableResult.accept(
+                        { enabledExt ->
+                            val target = enabledExt ?: ext
+                            if (!target.metaData.allowedInPrivateBrowsing) {
+                                controller.setAllowedInPrivateBrowsing(target, true).accept(
+                                    {
+                                        refreshInstalledExtensions()
+                                        onCompleted?.invoke(true)
+                                    },
+                                    {
+                                        refreshInstalledExtensions()
+                                        onCompleted?.invoke(true)
+                                    },
+                                )
+                            } else {
+                                refreshInstalledExtensions()
+                                onCompleted?.invoke(true)
+                            }
+                        },
+                        {
+                            refreshInstalledExtensions()
+                            onCompleted?.invoke(false)
+                        },
+                    )
+                },
+                {
+                    refreshInstalledExtensions()
+                    onCompleted?.invoke(false)
+                },
+            )
+        } else {
+            val existing = rawExtensions.entries.firstOrNull {
+                it.key.equals(ExtensionCatalog.FAST_ADBLOCK_ID, ignoreCase = true)
+            }?.value
+            if (existing != null) {
+                controller.disable(existing, WebExtensionController.EnableSource.USER).accept(
+                    {
+                        refreshInstalledExtensions()
+                        onCompleted?.invoke(true)
+                    },
+                    {
+                        refreshInstalledExtensions()
+                        onCompleted?.invoke(false)
+                    },
+                )
+            } else {
+                onCompleted?.invoke(true)
+            }
+        }
     }
 
     /**
@@ -587,7 +670,8 @@ class GeckoExtensionManager(
             enabled = meta.enabled,
             allowedInPrivateBrowsing = meta.allowedInPrivateBrowsing,
             optionsPageUrl = meta.optionsPageUrl,
-            isBuiltIn = isBuiltIn && id !in localCustomExtensionIds,
+            isBuiltIn = (isBuiltIn && id !in localCustomExtensionIds) ||
+                id.equals(ExtensionCatalog.FAST_ADBLOCK_ID, ignoreCase = true),
         )
     }
 

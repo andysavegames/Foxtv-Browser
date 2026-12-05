@@ -32,6 +32,9 @@ data class ExtensionInstallPrompt(
 )
 
 object ExtensionCatalog {
+    const val FAST_ADBLOCK_ID = "foxtv-fast-adblock@foxtv.local"
+    const val FAST_ADBLOCK_ASSET_URI = "resource://android/assets/foxtv_fast_adblock/"
+
     const val UBLOCK_ORIGIN_ID = "uBlock0@raymondhill.net"
     const val UBLOCK_ORIGIN_XPI_URL =
         "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"

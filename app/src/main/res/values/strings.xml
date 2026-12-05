@@ -155,4 +155,15 @@
     <string name="settings_group_navigation">Navigation &amp; Remote</string>
     <string name="settings_group_privacy">Search &amp; Privacy</string>
     <string name="settings_group_downloads">Download Manager</string>
+    <string name="home_group_wallpaper">Background &amp; Wallpaper</string>
+    <string name="home_group_sections">Home Sections</string>
+    <string name="home_group_layout">Grid &amp; Tile Layout</string>
+    <string name="home_group_shortcuts">Speed Dial Shortcuts</string>
+    <string name="settings_fast_adblock_title">Fast TV Ad-Blocker</string>
+    <string name="settings_fast_adblock_subtitle">Zero-JS native ad, pop-up &amp; tracker blocker built for 2GB Android TVs</string>
+    <string name="extensions_low_ram_tip_title">2GB TV Speed Tip</string>
+    <string name="extensions_low_ram_tip_body">Full uBlock Origin checks 200k+ filters in JavaScript and can slow down 2GB TVs. Switch to FoxTV\'s zero-JS Fast Ad-Blocker for much faster page loads.</string>
+    <string name="extensions_switch_fast_mode">Switch to Fast Mode</string>
+    <string name="extensions_heavy_low_ram_hint">Heavy on 2GB TVs — use Fast TV Ad-Blocker for best speed</string>
+    <string name="extensions_fast_native_badge">Zero-JS • Fast TV</string>
 </resources>

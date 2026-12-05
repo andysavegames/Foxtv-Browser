@@ -42,54 +42,106 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore
+      - name: Validate and decode permanent release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA256|SHA1" || true
+          MISSING=0
+          for VAR in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!VAR}" ]; then
+              echo "::error::Missing required GitHub Actions secret: ${VAR}"
+              MISSING=1
+            fi
+          done
 
-      - name: Build 32-bit Android 9 TV APK (armeabi-v7a)
+          if [ "$MISSING" -ne 0 ]; then
+            echo ""
+            echo "FoxTV requires a permanent release signing keystore in GitHub Secrets so updates"
+            echo "install cleanly over older versions without uninstalling."
+            echo "See RELEASE_SIGNING_SETUP.md in this repository for the 5-minute one-time setup."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/foxtv-upload-key.jks"
+          printf '%s' "$KEYSTORE_BASE64" | grep -v '^-----' | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+
+          if ! KEYTOOL_OUT=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload 2>&1); then
+            echo "::error::Failed to open keystore or locate required alias 'upload'. Check STORE_PASSWORD and ensure your keystore was generated with '-alias upload'."
+            echo "$KEYTOOL_OUT"
+            exit 1
+          fi
+
+          SIGNING_SHA256=$(printf '%s\n' "$KEYTOOL_OUT" | grep -i 'SHA-256' | head -n 1 | sed -E 's/.*SHA-256\):[[:space:]]*//' || true)
+          SIGNING_SHA256="${SIGNING_SHA256:-verified}"
+
+          echo "Verified permanent release keystore (alias: upload)"
+          echo "Signing certificate SHA-256: ${SIGNING_SHA256}"
+          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+          echo "SIGNING_SHA256=${SIGNING_SHA256}" >> "$GITHUB_ENV"
+
+      - name: Build 32-bit Android 9 TV Release APK (armeabi-v7a)
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p dist
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          echo "Building 32-bit APK with versionCode=${VERSION_CODE}"
-          gradle :app:assembleDebug -PtargetAbi=armeabi-v7a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
+          echo "Building signed 32-bit Release APK with versionCode=${VERSION_CODE}"
+          gradle :app:assembleRelease -PtargetAbi=armeabi-v7a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
           unzip -l dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk | grep "lib/" | head -n 10 || true
 
-      - name: Build 64-bit Android TV APK (arm64-v8a)
+      - name: Build 64-bit Android TV Release APK (arm64-v8a)
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          echo "Building 64-bit APK with versionCode=${VERSION_CODE}"
-          gradle :app:assembleDebug -PtargetAbi=arm64-v8a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
+          echo "Building signed 64-bit Release APK with versionCode=${VERSION_CODE}"
+          gradle :app:assembleRelease -PtargetAbi=arm64-v8a -PappVersionCode=${VERSION_CODE} --no-daemon --no-configuration-cache --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
           unzip -l dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk | grep "lib/" | head -n 10 || true
           ls -lh dist/
 
-      - name: Upload 32-bit Android 9 TV APK (armeabi-v7a)
+      - name: Verify APK cryptographic signatures
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::Could not locate apksigner in Android SDK build-tools."
+            exit 1
+          fi
+
+          CERT_32=$("$APKSIGNER" verify --verbose --print-certs dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk)
+          CERT_64=$("$APKSIGNER" verify --verbose --print-certs dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk)
+
+          SHA_32=$(printf '%s\n' "$CERT_32" | grep 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
+          SHA_64=$(printf '%s\n' "$CERT_64" | grep 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
+
+          if [ -z "$SHA_32" ] || [ "$SHA_32" != "$SHA_64" ]; then
+            echo "::error::APK signature mismatch between 32-bit (${SHA_32}) and 64-bit (${SHA_64}) builds."
+            exit 1
+          fi
+
+          echo "Verified both Release APKs share identical SHA-256 signing digest: ${SHA_32}"
+
+      - name: Upload 32-bit Android 9 TV Release APK (armeabi-v7a)
         uses: actions/upload-artifact@v6
         with:
           name: FoxTV-Android9-TV-32bit-armeabi-v7a
           path: dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk
           if-no-files-found: error
 
-      - name: Upload 64-bit Android TV APK (arm64-v8a)
+      - name: Upload 64-bit Android TV Release APK (arm64-v8a)
         uses: actions/upload-artifact@v6
         with:
           name: FoxTV-AndroidTV-64bit-arm64-v8a
           path: dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk
           if-no-files-found: error
 
-      - name: Publish APKs to GitHub Releases
+      - name: Publish Release APKs to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -106,11 +158,16 @@ jobs:
           fi
 
           RELEASE_NOTES=$(cat <<EOF
-          Automated FoxTV Android TV build (versionName \`${VERSION_NAME}\`, versionCode \`${VERSION_CODE}\`).
+          Signed FoxTV Android TV release build (versionName \`${VERSION_NAME}\`, versionCode \`${VERSION_CODE}\`).
 
           ### Which APK should I install?
           - **\`FoxTV-Android9-TV-32bit-armeabi-v7a.apk\`** — Recommended for most 32-bit Android 9 / 2GB RAM TVs.
           - **\`FoxTV-AndroidTV-64bit-arm64-v8a.apk\`** — For 64-bit Android TV / Google TV devices.
+
+          ### In-Place Updates & Signing Verification
+          - Signed with the permanent FoxTV release key (\`SHA-256: ${SIGNING_SHA256}\`).
+          - Future updates from GitHub Releases install directly over this build without uninstalling or losing bookmarks, settings, or extensions.
+          - *(If upgrading from an older debug build for the first time, uninstall the old debug build once before installing this Release APK.)*
           EOF
           )
 
@@ -129,3 +186,8 @@ jobs:
               --generate-notes \
               --latest
           fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/foxtv-upload-key.jks"

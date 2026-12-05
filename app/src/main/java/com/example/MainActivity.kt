@@ -133,10 +133,16 @@ class MainActivity : ComponentActivity() {
                     if (state.activePanel == BrowserPanel.REMOTE_KEYMAP ||
                         state.activePanel == BrowserPanel.REMOTE_GUIDE
                     ) {
-                        browserViewModel.openPanel(BrowserPanel.SETTINGS)
+                        browserViewModel.switchPanel(BrowserPanel.SETTINGS)
                     } else {
                         browserViewModel.closePanel()
                     }
+                }
+                return true
+            }
+            if (state.downloadPopup != null && !hasBlockingModal && !state.isEditingAddress && !state.isFullscreenVideo) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    browserViewModel.dismissDownloadPopup()
                 }
                 return true
             }

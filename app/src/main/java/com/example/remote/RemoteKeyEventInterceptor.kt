@@ -62,6 +62,7 @@ class RemoteKeyEventInterceptor(
         // 3. Back button safety guard: only remap Back while browsing a webpage with no overlay open
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             val hasOpenOverlay = state.activePanel != BrowserPanel.NONE ||
+                state.downloadPopup != null ||
                 state.isEditingAddress ||
                 state.showAddShortcutDialog ||
                 state.pendingDownload != null ||

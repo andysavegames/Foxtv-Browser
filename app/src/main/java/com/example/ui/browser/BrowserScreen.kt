@@ -47,11 +47,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -69,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.gecko.TvMemoryProfile
 import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.EmeraldSafe
 import com.example.ui.theme.MidnightSlate
@@ -84,6 +88,7 @@ import com.example.viewmodel.BrowserUiEvent
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.DownloadPopupState
 import com.example.voice.VoiceSearchController
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.mozilla.geckoview.GeckoRuntime
 
@@ -224,6 +229,7 @@ fun BrowserScreen(
             state.editingRemoteKeySlot == null &&
             state.pendingExtensionPrompt == null &&
             state.pendingDownload == null &&
+            state.downloadPopup == null &&
             !state.showAddShortcutDialog
         ) {
             runCatching { webFocusRequester.requestFocus() }
@@ -259,10 +265,13 @@ fun BrowserScreen(
             }
             state.activePanel == BrowserPanel.REMOTE_KEYMAP ||
                 state.activePanel == BrowserPanel.REMOTE_GUIDE -> {
-                viewModel.openPanel(BrowserPanel.SETTINGS)
+                viewModel.switchPanel(BrowserPanel.SETTINGS)
             }
             state.activePanel != BrowserPanel.NONE -> {
                 viewModel.closePanel()
+            }
+            state.downloadPopup != null -> {
+                viewModel.dismissDownloadPopup()
             }
             state.isEditingAddress -> {
                 viewModel.setEditingAddress(false)
@@ -294,7 +303,16 @@ fun BrowserScreen(
         state.isCapturingRemoteKey ||
         state.editingRemoteKeySlot != null ||
         voiceState.isActive
-    val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE || isModalBlockingDrawer
+    val showDownloadPopupBanner = state.downloadPopup != null &&
+        state.activePanel != BrowserPanel.DOWNLOADS &&
+        !isModalBlockingDrawer &&
+        !state.isFullscreenVideo
+    val isDownloadPopupTakingFocus = showDownloadPopupBanner &&
+        state.activePanel == BrowserPanel.NONE &&
+        !state.isEditingAddress
+    val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE ||
+        isModalBlockingDrawer ||
+        isDownloadPopupTakingFocus
     val isOverlayActive = isBackgroundBlocked || state.isEditingAddress
 
     val hideToolbar = state.isFullscreenVideo ||
@@ -318,6 +336,7 @@ fun BrowserScreen(
 
     LaunchedEffect(isBackgroundBlocked) {
         if (wasBackgroundBlocked && !isBackgroundBlocked) {
+            withFrameNanos { }
             runCatching {
                 if (activeTab.isHome) homeFocusRequester.requestFocus()
                 else webFocusRequester.requestFocus()
@@ -387,18 +406,11 @@ fun BrowserScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (isBackgroundBlocked) {
-                        Modifier
-                            .focusGroup()
-                            .focusProperties {
-                                canFocus = false
-                                enter = { FocusRequester.Cancel }
-                            }
-                    } else {
-                        Modifier
-                    }
-                ),
+                .focusProperties {
+                    canFocus = false
+                    enter = { if (isBackgroundBlocked) FocusRequester.Cancel else FocusRequester.Default }
+                }
+                .focusGroup(),
         ) {
             if (!hideToolbar) {
                 BrowserTopBar(
@@ -562,7 +574,7 @@ fun BrowserScreen(
             onClose = {
                 viewModel.closePanel()
             },
-            onSwitchPanel = viewModel::openPanel,
+            onSwitchPanel = viewModel::switchPanel,
             onSelectTab = viewModel::selectTab,
             onCloseTab = viewModel::closeTab,
             onNewTab = { isPrivate -> viewModel.createNewTab(isPrivate = isPrivate) },
@@ -625,16 +637,12 @@ fun BrowserScreen(
             onEditRemoteKeySlot = viewModel::openRemoteActionPicker,
             onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
             onShowStatus = viewModel::showStatus,
-            modifier = if (isModalBlockingDrawer) {
-                Modifier
-                    .focusProperties {
-                        canFocus = false
-                        enter = { FocusRequester.Cancel }
-                    }
-                    .focusGroup()
-            } else {
-                Modifier
-            },
+            modifier = Modifier
+                .focusProperties {
+                    canFocus = false
+                    enter = { if (isModalBlockingDrawer) FocusRequester.Cancel else FocusRequester.Default }
+                }
+                .focusGroup(),
         )
 
         // TV-Native Extension Permission Approval Modal
@@ -743,12 +751,9 @@ fun BrowserScreen(
             }
         }
 
-        // Compact floating Download Pop-Up with "Details" button -> Downloads panel
+        // Compact floating Download Pop-Up with TV D-pad focusable "Details" & "Dismiss" buttons
         AnimatedVisibility(
-            visible = state.downloadPopup != null &&
-                state.activePanel != BrowserPanel.DOWNLOADS &&
-                !isModalBlockingDrawer &&
-                !state.isFullscreenVideo,
+            visible = showDownloadPopupBanner,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
             modifier = Modifier
@@ -759,6 +764,7 @@ fun BrowserScreen(
             state.downloadPopup?.let { popup ->
                 DownloadPopupBanner(
                     popup = popup,
+                    takeFocus = isDownloadPopupTakingFocus,
                     onDetailsClick = viewModel::openDownloadsFromPopup,
                     onDismiss = viewModel::dismissDownloadPopup,
                 )
@@ -768,9 +774,11 @@ fun BrowserScreen(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DownloadPopupBanner(
     popup: DownloadPopupState,
+    takeFocus: Boolean,
     onDetailsClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -781,14 +789,61 @@ private fun DownloadPopupBanner(
         else -> stringResource(R.string.download_popup_single)
     }
 
+    val detailsFocusRequester = remember { FocusRequester() }
+    val dismissFocusRequester = remember { FocusRequester() }
+    var hasFocusInside by remember { mutableStateOf(false) }
+
+    LaunchedEffect(popup, takeFocus) {
+        if (takeFocus) {
+            withFrameNanos { }
+            runCatching { detailsFocusRequester.requestFocus() }
+            delay(160L)
+            if (!hasFocusInside) {
+                runCatching { detailsFocusRequester.requestFocus() }
+            }
+            delay(240L)
+            if (!hasFocusInside) {
+                runCatching { detailsFocusRequester.requestFocus() }
+            }
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MidnightSlate.copy(alpha = 0.97f),
         border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.72f)),
         shadowElevation = 14.dp,
         modifier = Modifier
-            .widthIn(min = 260.dp, max = 430.dp)
+            .widthIn(min = 260.dp, max = 450.dp)
             .fillMaxWidth()
+            .onFocusChanged { hasFocusInside = it.hasFocus }
+            .focusProperties {
+                exit = { if (takeFocus) FocusRequester.Cancel else FocusRequester.Default }
+            }
+            .focusGroup()
+            .onPreviewKeyEvent { keyEvent ->
+                if (!takeFocus) return@onPreviewKeyEvent false
+                if (keyEvent.key == Key.Back || keyEvent.key == Key.Escape) {
+                    if (keyEvent.type == KeyEventType.KeyUp) {
+                        onDismiss()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                if (keyEvent.key == Key.DirectionUp && keyEvent.type == KeyEventType.KeyDown) {
+                    onDismiss()
+                    return@onPreviewKeyEvent true
+                }
+                if (!hasFocusInside && keyEvent.type == KeyEventType.KeyDown) {
+                    val isDpad = keyEvent.key == Key.DirectionLeft ||
+                        keyEvent.key == Key.DirectionRight ||
+                        keyEvent.key == Key.DirectionDown
+                    if (isDpad) {
+                        runCatching { detailsFocusRequester.requestFocus() }
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                false
+            }
             .testTag("download_popup_banner"),
     ) {
         Row(
@@ -835,7 +890,14 @@ private fun DownloadPopupBanner(
                 onClick = onDetailsClick,
                 selected = true,
                 focusColor = accentColor,
-                modifier = Modifier.testTag("download_popup_details_button"),
+                modifier = Modifier
+                    .focusRequester(detailsFocusRequester)
+                    .focusProperties {
+                        left = detailsFocusRequester
+                        right = dismissFocusRequester
+                        down = detailsFocusRequester
+                    }
+                    .testTag("download_popup_details_button"),
             )
 
             TvIconButton(
@@ -843,8 +905,15 @@ private fun DownloadPopupBanner(
                 contentDescription = stringResource(R.string.download_popup_dismiss),
                 onClick = onDismiss,
                 tint = TextSecondary,
-                focusColor = BorderSubtle,
-                modifier = Modifier.testTag("download_popup_dismiss_button"),
+                focusColor = CrimsonAlert,
+                modifier = Modifier
+                    .focusRequester(dismissFocusRequester)
+                    .focusProperties {
+                        left = detailsFocusRequester
+                        right = dismissFocusRequester
+                        down = dismissFocusRequester
+                    }
+                    .testTag("download_popup_dismiss_button"),
             )
         }
     }

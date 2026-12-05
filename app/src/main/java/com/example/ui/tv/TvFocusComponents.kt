@@ -138,7 +138,6 @@ fun TvFocusableSurface(
                 isFocused = focusedNow
                 onFocusStateChanged?.invoke(focusedNow)
             }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .onTvSelectKey(enabled = enabled, onSelect = onClick)
             .clickable(
                 enabled = enabled,

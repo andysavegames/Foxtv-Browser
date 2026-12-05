@@ -168,4 +168,6 @@
     <string name="extensions_fast_native_badge">Zero-JS • Fast TV</string>
     <string name="extensions_open_web_store">Open Firefox Web Store</string>
     <string name="extensions_open_web_store_subtitle">Browse &amp; install add-ons from addons.mozilla.org</string>
+    <string name="settings_customize_home_title">Customize Home Screen</string>
+    <string name="settings_customize_home_subtitle">Wallpaper, clock, grid columns, tile size &amp; pinned shortcuts</string>
 </resources>

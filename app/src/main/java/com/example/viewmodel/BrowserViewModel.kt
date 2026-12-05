@@ -368,6 +368,33 @@ class BrowserViewModel(
     }
 
     fun openPanel(panel: BrowserPanel) {
+        preparePanelData(panel)
+        _uiState.update { state ->
+            val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
+            state.copy(
+                activePanel = next,
+                isEditingAddress = false,
+                isToolbarHidden = if (next != BrowserPanel.NONE) false else state.isToolbarHidden,
+            )
+        }
+    }
+
+    fun switchPanel(panel: BrowserPanel) {
+        if (panel == BrowserPanel.NONE) {
+            closePanel()
+            return
+        }
+        preparePanelData(panel)
+        _uiState.update { state ->
+            state.copy(
+                activePanel = panel,
+                isEditingAddress = false,
+                isToolbarHidden = false,
+            )
+        }
+    }
+
+    private fun preparePanelData(panel: BrowserPanel) {
         if (panel == BrowserPanel.EXTENSIONS) {
             extensionManager.refreshInstalledExtensions()
         }
@@ -382,14 +409,6 @@ class BrowserViewModel(
         }
         if (panel == BrowserPanel.HISTORY) {
             refreshCacheSize()
-        }
-        _uiState.update { state ->
-            val next = if (state.activePanel == panel) BrowserPanel.NONE else panel
-            state.copy(
-                activePanel = next,
-                isEditingAddress = false,
-                isToolbarHidden = if (next != BrowserPanel.NONE) false else state.isToolbarHidden,
-            )
         }
     }
 
@@ -539,7 +558,7 @@ class BrowserViewModel(
             )
         }
         downloadPopupJob = viewModelScope.launch {
-            delay(6500)
+            delay(8000L)
             _uiState.update { it.copy(downloadPopup = null) }
         }
     }

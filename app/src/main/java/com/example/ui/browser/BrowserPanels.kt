@@ -13,9 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +53,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restore
@@ -82,18 +82,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
@@ -228,11 +232,9 @@ fun BrowserDrawerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ObsidianMidnight.copy(alpha = 0.68f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClose,
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures { onClose() }
+                },
         ) {
             AnimatedVisibility(
                 visible = visible,
@@ -241,9 +243,18 @@ fun BrowserDrawerOverlay(
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 val closeFocusRequester = remember { FocusRequester() }
-                LaunchedEffect(visible, panel == BrowserPanel.REMOTE_KEYMAP, panel == BrowserPanel.REMOTE_GUIDE) {
+                var hasFocusInside by remember { mutableStateOf(false) }
+
+                LaunchedEffect(visible, panel) {
                     if (visible) {
-                        runCatching { closeFocusRequester.requestFocus() }
+                        withFrameNanos { }
+                        if (!hasFocusInside) {
+                            runCatching { closeFocusRequester.requestFocus() }
+                            delay(140L)
+                            if (!hasFocusInside) {
+                                runCatching { closeFocusRequester.requestFocus() }
+                            }
+                        }
                     }
                 }
 
@@ -252,15 +263,14 @@ fun BrowserDrawerOverlay(
                         .fillMaxHeight()
                         .widthIn(min = 320.dp, max = 430.dp)
                         .fillMaxWidth(0.92f)
-                        .focusGroup()
+                        .onFocusChanged { hasFocusInside = it.hasFocus }
                         .focusProperties {
                             exit = { FocusRequester.Cancel }
                         }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
+                        .focusGroup()
+                        .pointerInput(Unit) {
+                            detectTapGestures { /* consume background taps inside drawer */ }
+                        }
                         .testTag("browser_panel_${panel.name.lowercase()}"),
                     color = MidnightSlate,
                     shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
@@ -349,18 +359,22 @@ fun BrowserDrawerOverlay(
                                 modifier = Modifier.weight(1f),
                             )
                             PanelTabChip(
-                                icon = Icons.Rounded.Tune,
+                                icon = Icons.Rounded.Palette,
                                 contentDescription = stringResource(R.string.panel_customize_home),
                                 selected = panel == BrowserPanel.CUSTOMIZE_HOME,
                                 onClick = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("panel_tab_customize_home"),
                             )
                             PanelTabChip(
                                 icon = Icons.Rounded.Settings,
                                 contentDescription = stringResource(R.string.panel_settings),
                                 selected = panel == BrowserPanel.SETTINGS,
                                 onClick = { onSwitchPanel(BrowserPanel.SETTINGS) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("panel_tab_settings"),
                             )
                         }
 
@@ -368,116 +382,123 @@ fun BrowserDrawerOverlay(
                         HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Panel Body
-                        when (panel) {
-                            BrowserPanel.DOWNLOADS -> DownloadsPanelContent(
-                                downloads = downloads,
-                                threadCount = settings.downloadThreadCount,
-                                isAbdmInstalled = isAbdmInstalled,
-                                onStartManualDownload = onStartManualDownload,
-                                onPause = onPauseDownload,
-                                onResume = onResumeDownload,
-                                onOpenFile = onOpenDownloadedFile,
-                                onSendToAbdm = onSendDownloadToAbdm,
-                                onDelete = onDeleteDownload,
-                                onClearCompleted = onClearFinishedDownloads,
-                                onShowStatus = onShowStatus,
-                            )
-                            BrowserPanel.CUSTOMIZE_HOME -> CustomizeHomePanelContent(
-                                settings = settings,
-                                bookmarks = bookmarks,
-                                onSelectWallpaper = onSelectHomeWallpaper,
-                                onToggleClock = onToggleHomeClock,
-                                onToggleQuickActions = onToggleHomeQuickActions,
-                                onToggleRecents = onToggleHomeRecents,
-                                onSelectCardSize = onSelectHomeCardSize,
-                                onSelectGridColumns = onSelectHomeGridColumns,
-                                onAddShortcutClick = onAddShortcutClick,
-                                onEditShortcutClick = onEditShortcutClick,
-                                onDeleteShortcut = onDeleteBookmark,
-                            )
-                            BrowserPanel.EXTENSIONS -> ExtensionsPanelContent(
-                                installedExtensions = installedExtensions,
-                                installingKeys = installingExtensionKeys,
-                                extensionError = extensionError,
-                                isLowRamMode = memoryProfile.isLowRamMode,
-                                fastAdBlockEnabled = settings.fastAdBlockEnabled,
-                                onInstallFeatured = onInstallFeaturedExtension,
-                                onInstallExtensionFile = onInstallExtensionFile,
-                                onInstallExtensionFolder = onInstallExtensionFolder,
-                                onToggleEnabled = onToggleExtensionEnabled,
-                                onTogglePrivate = onToggleExtensionPrivate,
-                                onOpenOptions = onOpenExtensionOptions,
-                                onUninstall = onUninstallExtension,
-                                onSwitchToFastAdBlock = onSwitchToFastAdBlock,
-                                onOpenWebStore = { onOpenUrl(ExtensionCatalog.FIREFOX_WEB_STORE_URL) },
-                                onDismissError = onDismissExtensionError,
-                            )
-                            BrowserPanel.TABS -> TabsPanelContent(
-                                tabs = tabs,
-                                activeTabId = activeTabId,
-                                onSelectTab = onSelectTab,
-                                onCloseTab = onCloseTab,
-                                onNewTab = onNewTab,
-                            )
-                            BrowserPanel.BOOKMARKS -> BookmarksPanelContent(
-                                bookmarks = bookmarks,
-                                onOpenUrl = onOpenUrl,
-                                onBookmarkCurrentPage = onBookmarkCurrentPage,
-                                onDeleteBookmark = onDeleteBookmark,
-                            )
-                            BrowserPanel.HISTORY -> HistoryPanelContent(
-                                history = history,
-                                cacheSizeBytes = cacheSizeBytes,
-                                isClearingStorage = isClearingStorage,
-                                onOpenUrl = onOpenUrl,
-                                onDeleteHistoryItem = onDeleteHistoryItem,
-                                onClearHistory = onClearHistory,
-                                onClearCacheOnly = onClearCacheOnly,
-                                onClearCookiesOnly = onClearCookiesOnly,
-                                onClearCacheAndCookies = onClearCacheAndCookies,
-                            )
-                            BrowserPanel.SETTINGS -> SettingsPanelContent(
-                                settings = settings,
-                                memoryProfile = memoryProfile,
-                                isAbdmInstalled = isAbdmInstalled,
-                                onSetRemoteNavMode = onSetRemoteNavMode,
-                                onSetCursorSpeed = onSetCursorSpeed,
-                                onSetSearchEngine = onSetSearchEngine,
-                                onSetDesktopMode = onSetDesktopMode,
-                                onSetTrackerShield = onSetTrackerShield,
-                                onSetFastAdBlockEnabled = onSetFastAdBlockEnabled,
-                                onAdjustZoom = onAdjustZoom,
-                                onSetScreenOrientation = onSetScreenOrientation,
-                                onSetAutoHideToolbar = onSetAutoHideToolbar,
-                                onSetUiScalePercent = onSetUiScalePercent,
-                                onAdjustUiScale = onAdjustUiScale,
-                                onSetShowToolbarNavMode = onSetShowToolbarNavMode,
-                                onSetShowToolbarDesktopMode = onSetShowToolbarDesktopMode,
-                                onSetShowToolbarBookmark = onSetShowToolbarBookmark,
-                                onSetShowToolbarDownloads = onSetShowToolbarDownloads,
-                                onSetShowToolbarExtensions = onSetShowToolbarExtensions,
-                                onSetShowToolbarTabs = onSetShowToolbarTabs,
-                                onSetDownloadHandlerMode = onSetDownloadHandlerMode,
-                                onSetDownloadThreadCount = onSetDownloadThreadCount,
-                                onSetDownloadDeleteBehavior = onSetDownloadDeleteBehavior,
-                                onSelectDownloadFolder = onSelectDownloadFolder,
-                                onResetDownloadFolder = onResetDownloadFolder,
-                                onSetOrganizeDownloadsByCategory = onSetOrganizeDownloadsByCategory,
-                                onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
-                                onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
-                            )
-                            BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent(
-                                onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
-                            )
-                            BrowserPanel.REMOTE_KEYMAP -> RemoteKeyRemapperPanelContent(
-                                bindings = settings.remoteKeyBindings,
-                                customCapturedKeyCodes = customCapturedKeyCodes,
-                                onStartCapture = onStartCaptureRemoteKey,
-                                onEditKeySlot = onEditRemoteKeySlot,
-                                onResetAll = onResetRemoteKeyBindings,
-                            )
-                            BrowserPanel.NONE -> Unit
+                        // Panel Body (strictly bounded height for LazyColumn stability on TV)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            when (panel) {
+                                BrowserPanel.DOWNLOADS -> DownloadsPanelContent(
+                                    downloads = downloads,
+                                    threadCount = settings.downloadThreadCount,
+                                    isAbdmInstalled = isAbdmInstalled,
+                                    onStartManualDownload = onStartManualDownload,
+                                    onPause = onPauseDownload,
+                                    onResume = onResumeDownload,
+                                    onOpenFile = onOpenDownloadedFile,
+                                    onSendToAbdm = onSendDownloadToAbdm,
+                                    onDelete = onDeleteDownload,
+                                    onClearCompleted = onClearFinishedDownloads,
+                                    onShowStatus = onShowStatus,
+                                )
+                                BrowserPanel.CUSTOMIZE_HOME -> CustomizeHomePanelContent(
+                                    settings = settings,
+                                    bookmarks = bookmarks,
+                                    onSelectWallpaper = onSelectHomeWallpaper,
+                                    onToggleClock = onToggleHomeClock,
+                                    onToggleQuickActions = onToggleHomeQuickActions,
+                                    onToggleRecents = onToggleHomeRecents,
+                                    onSelectCardSize = onSelectHomeCardSize,
+                                    onSelectGridColumns = onSelectHomeGridColumns,
+                                    onAddShortcutClick = onAddShortcutClick,
+                                    onEditShortcutClick = onEditShortcutClick,
+                                    onDeleteShortcut = onDeleteBookmark,
+                                )
+                                BrowserPanel.EXTENSIONS -> ExtensionsPanelContent(
+                                    installedExtensions = installedExtensions,
+                                    installingKeys = installingExtensionKeys,
+                                    extensionError = extensionError,
+                                    isLowRamMode = memoryProfile.isLowRamMode,
+                                    fastAdBlockEnabled = settings.fastAdBlockEnabled,
+                                    onInstallFeatured = onInstallFeaturedExtension,
+                                    onInstallExtensionFile = onInstallExtensionFile,
+                                    onInstallExtensionFolder = onInstallExtensionFolder,
+                                    onToggleEnabled = onToggleExtensionEnabled,
+                                    onTogglePrivate = onToggleExtensionPrivate,
+                                    onOpenOptions = onOpenExtensionOptions,
+                                    onUninstall = onUninstallExtension,
+                                    onSwitchToFastAdBlock = onSwitchToFastAdBlock,
+                                    onOpenWebStore = { onOpenUrl(ExtensionCatalog.FIREFOX_WEB_STORE_URL) },
+                                    onDismissError = onDismissExtensionError,
+                                )
+                                BrowserPanel.TABS -> TabsPanelContent(
+                                    tabs = tabs,
+                                    activeTabId = activeTabId,
+                                    onSelectTab = onSelectTab,
+                                    onCloseTab = onCloseTab,
+                                    onNewTab = onNewTab,
+                                )
+                                BrowserPanel.BOOKMARKS -> BookmarksPanelContent(
+                                    bookmarks = bookmarks,
+                                    onOpenUrl = onOpenUrl,
+                                    onBookmarkCurrentPage = onBookmarkCurrentPage,
+                                    onDeleteBookmark = onDeleteBookmark,
+                                )
+                                BrowserPanel.HISTORY -> HistoryPanelContent(
+                                    history = history,
+                                    cacheSizeBytes = cacheSizeBytes,
+                                    isClearingStorage = isClearingStorage,
+                                    onOpenUrl = onOpenUrl,
+                                    onDeleteHistoryItem = onDeleteHistoryItem,
+                                    onClearHistory = onClearHistory,
+                                    onClearCacheOnly = onClearCacheOnly,
+                                    onClearCookiesOnly = onClearCookiesOnly,
+                                    onClearCacheAndCookies = onClearCacheAndCookies,
+                                )
+                                BrowserPanel.SETTINGS -> SettingsPanelContent(
+                                    settings = settings,
+                                    memoryProfile = memoryProfile,
+                                    isAbdmInstalled = isAbdmInstalled,
+                                    onSetRemoteNavMode = onSetRemoteNavMode,
+                                    onSetCursorSpeed = onSetCursorSpeed,
+                                    onSetSearchEngine = onSetSearchEngine,
+                                    onSetDesktopMode = onSetDesktopMode,
+                                    onSetTrackerShield = onSetTrackerShield,
+                                    onSetFastAdBlockEnabled = onSetFastAdBlockEnabled,
+                                    onAdjustZoom = onAdjustZoom,
+                                    onSetScreenOrientation = onSetScreenOrientation,
+                                    onSetAutoHideToolbar = onSetAutoHideToolbar,
+                                    onSetUiScalePercent = onSetUiScalePercent,
+                                    onAdjustUiScale = onAdjustUiScale,
+                                    onSetShowToolbarNavMode = onSetShowToolbarNavMode,
+                                    onSetShowToolbarDesktopMode = onSetShowToolbarDesktopMode,
+                                    onSetShowToolbarBookmark = onSetShowToolbarBookmark,
+                                    onSetShowToolbarDownloads = onSetShowToolbarDownloads,
+                                    onSetShowToolbarExtensions = onSetShowToolbarExtensions,
+                                    onSetShowToolbarTabs = onSetShowToolbarTabs,
+                                    onSetDownloadHandlerMode = onSetDownloadHandlerMode,
+                                    onSetDownloadThreadCount = onSetDownloadThreadCount,
+                                    onSetDownloadDeleteBehavior = onSetDownloadDeleteBehavior,
+                                    onSelectDownloadFolder = onSelectDownloadFolder,
+                                    onResetDownloadFolder = onResetDownloadFolder,
+                                    onSetOrganizeDownloadsByCategory = onSetOrganizeDownloadsByCategory,
+                                    onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
+                                    onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
+                                    onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
+                                )
+                                BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent(
+                                    onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
+                                )
+                                BrowserPanel.REMOTE_KEYMAP -> RemoteKeyRemapperPanelContent(
+                                    bindings = settings.remoteKeyBindings,
+                                    customCapturedKeyCodes = customCapturedKeyCodes,
+                                    onStartCapture = onStartCaptureRemoteKey,
+                                    onEditKeySlot = onEditRemoteKeySlot,
+                                    onResetAll = onResetRemoteKeyBindings,
+                                )
+                                BrowserPanel.NONE -> Unit
+                            }
                         }
                     }
                 }
@@ -919,6 +940,7 @@ private fun SettingsPanelContent(
     onSelectDownloadFolder: (Uri) -> Unit,
     onResetDownloadFolder: () -> Unit,
     onSetOrganizeDownloadsByCategory: (Boolean) -> Unit,
+    onOpenCustomizeHome: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
     onOpenRemoteKeymap: () -> Unit,
 ) {
@@ -986,6 +1008,76 @@ private fun SettingsPanelContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                     )
+                }
+            }
+        }
+
+        // Direct shortcut to Customize Home Screen from Settings
+        item(key = "settings_open_customize_home") {
+            TvFocusableSurface(
+                onClick = onOpenCustomizeHome,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = ElevatedSlate.copy(alpha = 0.86f),
+                focusedContainerColor = EmberOrange.copy(alpha = 0.24f),
+                focusBorderColor = EmberOrange,
+                focusedScale = 1.02f,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_open_customize_home_btn"),
+            ) { isFocused ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(
+                                color = if (isFocused) EmberOrange.copy(alpha = 0.28f) else ObsidianMidnight.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = if (isFocused) Color.White else EmberOrange,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_customize_home_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_customize_home_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MidnightSlate,
+                        border = BorderStroke(1.dp, if (isFocused) EmberOrange else BorderSubtle),
+                    ) {
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isFocused) Color.White else TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
         }

@@ -8,9 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -56,12 +55,21 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.remote.RemoteAction
 import com.example.remote.RemoteActionCategory
@@ -423,36 +431,70 @@ fun RemoteActionPickerDialog(
 ) {
     val keyLabel = remember(target.keyCode) { RemoteKeyRegistry.labelForKeyCode(target.keyCode) }
     val closeFocus = remember { FocusRequester() }
+    val firstActionFocus = remember { FocusRequester() }
+    var hasFocusInside by remember { mutableStateOf(false) }
 
-    LaunchedEffect(target) {
-        runCatching { closeFocus.requestFocus() }
+    val categorizedActions = remember {
+        RemoteActionCategory.entries.mapNotNull { category ->
+            val list = RemoteAction.entries.filter { it.category == category }
+            if (list.isEmpty()) null else category to list
+        }
     }
+    val firstAction = categorizedActions.firstOrNull()?.second?.firstOrNull()
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ObsidianMidnight.copy(alpha = 0.80f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            )
-            .testTag("remote_action_picker_dialog"),
-        contentAlignment = Alignment.Center,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
     ) {
+        LaunchedEffect(target) {
+            withFrameNanos { }
+            val focused = runCatching { firstActionFocus.requestFocus(); true }.getOrDefault(false)
+            if (!focused) {
+                runCatching { closeFocus.requestFocus() }
+            }
+            delay(120L)
+            if (!hasFocusInside) {
+                val retried = runCatching { firstActionFocus.requestFocus(); true }.getOrDefault(false)
+                if (!retried) {
+                    runCatching { closeFocus.requestFocus() }
+                }
+            }
+        }
+
         Surface(
-            modifier = Modifier
+            modifier = modifier
                 .padding(horizontal = 24.dp, vertical = 20.dp)
                 .widthIn(min = 310.dp, max = 520.dp)
                 .heightIn(max = 580.dp)
-                .fillMaxWidth()
-                .focusGroup()
+                .fillMaxWidth(0.92f)
+                .testTag("remote_action_picker_dialog")
+                .onFocusChanged { hasFocusInside = it.hasFocus }
                 .focusProperties { exit = { FocusRequester.Cancel } }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
+                .focusGroup()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.key == Key.Back || keyEvent.key == Key.Escape) {
+                        if (keyEvent.type == KeyEventType.KeyUp) {
+                            onDismiss()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasFocusInside && keyEvent.type == KeyEventType.KeyDown) {
+                        val isDpad = keyEvent.key == Key.DirectionUp ||
+                            keyEvent.key == Key.DirectionDown ||
+                            keyEvent.key == Key.DirectionLeft ||
+                            keyEvent.key == Key.DirectionRight
+                        if (isDpad) {
+                            val ok = runCatching { firstActionFocus.requestFocus(); true }.getOrDefault(false)
+                            if (!ok) runCatching { closeFocus.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                },
             shape = RoundedCornerShape(24.dp),
             color = MidnightSlate,
             border = BorderStroke(1.5.dp, EmberOrange.copy(alpha = 0.65f)),
@@ -489,6 +531,12 @@ fun RemoteActionPickerDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .focusRequester(closeFocus)
+                            .focusProperties {
+                                up = closeFocus
+                                down = firstActionFocus
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .testTag("remote_action_picker_close"),
                     )
                 }
@@ -499,8 +547,7 @@ fun RemoteActionPickerDialog(
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    RemoteActionCategory.entries.forEach { category ->
-                        val actionsInCategory = RemoteAction.entries.filter { it.category == category }
+                    categorizedActions.forEach { (category, actionsInCategory) ->
                         item(key = "cat_hdr_${category.name}") {
                             Text(
                                 text = category.label,
@@ -511,6 +558,7 @@ fun RemoteActionPickerDialog(
                         }
                         items(actionsInCategory, key = { "act_${it.name}" }) { action ->
                             val selected = action == currentAction
+                            val isFirst = action == firstAction
                             TvFocusableSurface(
                                 onClick = { onSelectAction(action) },
                                 selected = selected,
@@ -522,6 +570,14 @@ fun RemoteActionPickerDialog(
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (isFirst) Modifier.focusRequester(firstActionFocus) else Modifier)
+                                    .focusProperties {
+                                        if (isFirst) {
+                                            up = closeFocus
+                                        }
+                                        left = FocusRequester.Cancel
+                                        right = FocusRequester.Cancel
+                                    }
                                     .testTag("remote_action_option_${action.name.lowercase()}"),
                             ) { isFocused ->
                                 Row(
@@ -561,6 +617,9 @@ fun RemoteKeyCaptureDialog(
 ) {
     val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { cancelFocus.requestFocus() }
+        delay(120L)
         runCatching { cancelFocus.requestFocus() }
     }
 
@@ -575,15 +634,11 @@ fun RemoteKeyCaptureDialog(
         label = "capture_orb_scale",
     )
 
+    // Keep in Activity window so MainActivity.dispatchKeyEvent intercepts arbitrary remote hardware keys
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianMidnight.copy(alpha = 0.84f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onCancel,
-            )
             .testTag("remote_key_capture_dialog"),
         contentAlignment = Alignment.Center,
     ) {
@@ -592,13 +647,8 @@ fun RemoteKeyCaptureDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(min = 300.dp, max = 480.dp)
                 .fillMaxWidth()
-                .focusGroup()
                 .focusProperties { exit = { FocusRequester.Cancel } }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
+                .focusGroup(),
             shape = RoundedCornerShape(28.dp),
             color = MidnightSlate,
             border = BorderStroke(1.5.dp, EmberOrange.copy(alpha = 0.72f)),

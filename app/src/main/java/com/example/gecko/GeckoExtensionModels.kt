@@ -32,6 +32,8 @@ data class ExtensionInstallPrompt(
 )
 
 object ExtensionCatalog {
+    const val FIREFOX_WEB_STORE_URL = "https://addons.mozilla.org/en-US/firefox/extensions/"
+
     const val FAST_ADBLOCK_ID = "foxtv-fast-adblock@foxtv.local"
     const val FAST_ADBLOCK_ASSET_URI = "resource://android/assets/foxtv_fast_adblock/"
 

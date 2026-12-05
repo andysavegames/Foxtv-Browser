@@ -100,6 +100,7 @@ import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.downloads.DownloadDestinationHelper
 import com.example.downloads.FoxDownloadManager
+import com.example.gecko.ExtensionCatalog
 import com.example.gecko.FeaturedExtension
 import com.example.gecko.InstalledExtensionUi
 import com.example.gecko.TvMemoryProfile
@@ -409,6 +410,7 @@ fun BrowserDrawerOverlay(
                                 onOpenOptions = onOpenExtensionOptions,
                                 onUninstall = onUninstallExtension,
                                 onSwitchToFastAdBlock = onSwitchToFastAdBlock,
+                                onOpenWebStore = { onOpenUrl(ExtensionCatalog.FIREFOX_WEB_STORE_URL) },
                                 onDismissError = onDismissExtensionError,
                             )
                             BrowserPanel.TABS -> TabsPanelContent(

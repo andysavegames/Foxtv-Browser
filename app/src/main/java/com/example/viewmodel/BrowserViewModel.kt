@@ -399,6 +399,20 @@ class BrowserViewModel(
 
     // Download Manager & AB Download Manager Handoff
     fun onExternalDownloadRequested(request: PendingDownloadRequest) {
+        val isXpiExtension = request.mimeType.equals("application/x-xpinstall", ignoreCase = true) ||
+            request.url.substringBefore("?").endsWith(".xpi", ignoreCase = true) ||
+            request.fileName.endsWith(".xpi", ignoreCase = true)
+        if (isXpiExtension) {
+            showStatus("Preparing extension install…")
+            extensionManager.installExtension(
+                rawInput = request.url,
+                trackingKey = request.url,
+                onSuccess = { msg -> showStatus(msg) },
+                onFailure = { msg -> showStatus(msg) },
+            )
+            return
+        }
+
         val abdmInstalled = downloadManager.isAbDownloadManagerInstalled()
         _uiState.update { it.copy(isAbdmInstalled = abdmInstalled) }
         val settings = _uiState.value.settings

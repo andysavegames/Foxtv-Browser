@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -89,6 +91,7 @@ fun ExtensionsPanelContent(
     onOpenOptions: (InstalledExtensionUi) -> Unit,
     onUninstall: (extensionId: String) -> Unit,
     onSwitchToFastAdBlock: () -> Unit,
+    onOpenWebStore: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     val isCustomInstalling = GeckoExtensionManager.CUSTOM_INSTALL_KEY in installingKeys
@@ -303,7 +306,65 @@ fun ExtensionsPanelContent(
             }
         }
 
-        // 3. Install Custom Extension via Android File Manager Group (Last)
+        // 3. Open Firefox Add-ons Web Store (Direct 1-Click)
+        item(key = "extensions_open_firefox_store") {
+            TvFocusableSurface(
+                onClick = onOpenWebStore,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = ElevatedSlate.copy(alpha = 0.9f),
+                focusedContainerColor = EmberOrange.copy(alpha = 0.22f),
+                focusBorderColor = EmberOrange,
+                focusedScale = 1.02f,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("extensions_open_web_store_button"),
+            ) { isFocused ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(EmberOrange.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = if (isFocused) Color.White else EmberOrange,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.extensions_open_web_store),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isFocused) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.extensions_open_web_store_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isFocused) Color.White.copy(alpha = 0.82f) else TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = if (isFocused) Color.White else TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        // 4. Install Custom Extension via Android File Manager Group (Last)
         item(key = "extensions_group_custom") {
             SettingsDropdownGroup(
                 title = stringResource(R.string.extensions_local_section),

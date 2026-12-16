@@ -51,7 +51,6 @@ import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.MidnightSlate
 import com.example.ui.theme.TextSecondary
-import com.example.ui.tv.VirtualCursorOverlay
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.PendingDownloadRequest
 import com.example.viewmodel.RemoteNavMode
@@ -327,12 +326,6 @@ fun GeckoBrowserViewport(
         return true
     }
 
-    val showVirtualCursor = !activeTab.isHome &&
-        remoteNavMode == RemoteNavMode.CURSOR &&
-        !isToolbarFocused &&
-        !isOverlayActive &&
-        !isFullscreenVideo
-
     val showFirstTimeHint = !activeTab.isHome &&
         !isFullscreenVideo &&
         !isOverlayActive &&
@@ -397,7 +390,7 @@ fun GeckoBrowserViewport(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
-                    // Keep D-pad focus owned by Compose TV controller while preserving touch/IME
+                    // Keep D-pad focus owned by Compose/Activity TV controller while preserving touch/IME
                     isFocusable = false
                     isFocusableInTouchMode = true
                     coverUntilFirstPaint(android.graphics.Color.parseColor("#0E0F1A"))
@@ -411,9 +404,9 @@ fun GeckoBrowserViewport(
                             keyCode == KeyEvent.KEYCODE_ENTER ||
                             keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
 
-                        if (latestIsOverlayActive) {
+                        if (latestIsOverlayActive || latestNavMode == RemoteNavMode.CURSOR) {
                             view.clearFocus()
-                            return@setOnKeyListener isDpadDir || isSelect
+                            return@setOnKeyListener false
                         }
                         if (latestActiveTab.isHome || latestIsToolbarFocused) {
                             return@setOnKeyListener false
@@ -426,12 +419,8 @@ fun GeckoBrowserViewport(
                             }
                             return@setOnKeyListener true
                         }
-                        if (isSelect && latestNavMode == RemoteNavMode.CURSOR) {
-                            if (event.action == KeyEvent.ACTION_UP) {
-                                runCatching { webFocusRequester.requestFocus() }
-                                onCursorClick()
-                            }
-                            return@setOnKeyListener true
+                        if (isSelect) {
+                            return@setOnKeyListener false
                         }
                         false
                     }
@@ -472,15 +461,6 @@ fun GeckoBrowserViewport(
                     }
                 }
             },
-        )
-
-        // Glowing Virtual TV Cursor Overlay (resilient across CAPTCHAs and native view focus shifts)
-        VirtualCursorOverlay(
-            xFraction = cursorXFraction,
-            yFraction = cursorYFraction,
-            visible = showVirtualCursor,
-            isPrivate = activeTab.isPrivate,
-            modifier = Modifier.fillMaxSize(),
         )
 
         // Subtle non-blocking loading indicator while waiting for first paint on slow TV connections

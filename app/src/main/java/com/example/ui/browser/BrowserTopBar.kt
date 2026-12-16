@@ -50,9 +50,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -62,7 +63,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -87,6 +87,7 @@ import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.RemoteNavMode
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BrowserTopBar(
     activeTab: BrowserTab,
@@ -124,7 +125,6 @@ fun BrowserTopBar(
     onToolbarFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val focusManager = LocalFocusManager.current
     val accentColor = if (activeTab.isPrivate) AuroraViolet else EmberOrange
     val surfaceBg = if (activeTab.isPrivate) {
         AuroraVioletDeep.copy(alpha = 0.85f)
@@ -132,33 +132,22 @@ fun BrowserTopBar(
         MidnightSlate.copy(alpha = 0.96f)
     }
 
-    val bottomRowDownModifier = Modifier.onPreviewKeyEvent { keyEvent ->
-        if (keyEvent.key == Key.DirectionDown &&
-            keyEvent.type == KeyEventType.KeyDown &&
-            !isEditingAddress
-        ) {
-            if (!activeTab.isHome) {
-                onMoveFocusToWeb()
-                true
-            } else {
-                val movedNaturally = focusManager.moveFocus(FocusDirection.Down)
-                if (!movedNaturally) {
-                    onMoveFocusToHome()
-                }
-                true
-            }
-        } else {
-            false
-        }
-    }
+    // Top toolbar D-pad focus navigation is intentionally disabled when not typing so the
+    // Virtual Mouse always controls and selects toolbar items directly without stealing D-pad focus.
+    val allowToolbarDpadFocus = isEditingAddress
+    val bottomRowDownModifier = Modifier
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .focusProperties {
+                canFocus = allowToolbarDpadFocus
+                enter = { if (allowToolbarDpadFocus) FocusRequester.Default else FocusRequester.Cancel }
+            }
             .onFocusChanged { onToolbarFocusChanged(it.hasFocus) }
             .testTag("browser_top_bar"),
         color = surfaceBg,
-        shadowElevation = 8.dp,
+        shadowElevation = 6.dp,
     ) {
         Column(
             modifier = Modifier
@@ -168,9 +157,9 @@ fun BrowserTopBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-                val isWideTvLayout = maxWidth >= 720.dp
+                val isWideTvLayout = maxWidth >= 540.dp
 
                 if (isWideTvLayout) {
                     // Single-row 10-foot Android TV / Tablet top chrome
@@ -523,7 +512,7 @@ private fun AddressBarField(
 
         Surface(
             modifier = modifier
-                .height(48.dp)
+                .height(38.dp)
                 .testTag("address_input_container"),
             shape = RoundedCornerShape(50),
             color = ElevatedSlate,
@@ -615,20 +604,9 @@ private fun AddressBarField(
         TvFocusableSurface(
             onClick = onStartEditing,
             modifier = modifier
-                .height(48.dp)
+                .height(38.dp)
                 .focusRequester(focusRequester)
-                .testTag("address_bar_pill")
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.key == Key.DirectionDown &&
-                        keyEvent.type == KeyEventType.KeyDown &&
-                        !activeTab.isHome
-                    ) {
-                        onMoveDownToWeb()
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .testTag("address_bar_pill"),
             shape = RoundedCornerShape(50),
             containerColor = ElevatedSlate,
             focusedContainerColor = ElevatedSlate.copy(alpha = 0.98f),
@@ -711,7 +689,7 @@ private fun TabCountButton(
 ) {
     TvFocusableSurface(
         onClick = onClick,
-        modifier = modifier.size(48.dp),
+        modifier = modifier.size(40.dp),
         shape = CircleShape,
         containerColor = ElevatedSlate.copy(alpha = 0.85f),
         focusedContainerColor = focusColor.copy(alpha = 0.25f),
@@ -757,7 +735,7 @@ private fun DownloadsBadgeButton(
 ) {
     TvFocusableSurface(
         onClick = onClick,
-        modifier = modifier.size(48.dp),
+        modifier = modifier.size(40.dp),
         selected = activeCount > 0,
         shape = CircleShape,
         containerColor = if (activeCount > 0) EmberOrange.copy(alpha = 0.18f) else ElevatedSlate.copy(alpha = 0.85f),

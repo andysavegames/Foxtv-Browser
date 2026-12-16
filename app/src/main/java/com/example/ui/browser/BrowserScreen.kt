@@ -61,6 +61,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -68,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.gecko.TvMemoryProfile
@@ -81,12 +83,14 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvIconButton
+import com.example.ui.tv.VirtualCursorOverlay
 import com.example.remote.RemoteAction
 import com.example.remote.RemotePressType
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserUiEvent
 import com.example.viewmodel.BrowserViewModel
 import com.example.viewmodel.DownloadPopupState
+import com.example.viewmodel.RemoteNavMode
 import com.example.voice.VoiceSearchController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -107,8 +111,28 @@ fun BrowserScreen(
     val activeTab = state.activeTab
 
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val baseDensity = LocalDensity.current
-    val uiScale = (state.settings.uiScalePercent / 100f).coerceIn(0.30f, 1.00f)
+    val uiScale = remember(
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+        state.settings.autoUiScale,
+        state.settings.uiScalePercent,
+    ) {
+        if (state.settings.autoUiScale) {
+            val w = configuration.screenWidthDp.toFloat().coerceAtLeast(320f)
+            val h = configuration.screenHeightDp.toFloat().coerceAtLeast(320f)
+            if (w > h) {
+                // Target ~1120x630 logical layout on landscape Android TVs regardless of OEM density
+                minOf(w / 1120f, h / 630f).coerceIn(0.55f, 1.0f)
+            } else {
+                // Compact comfortable scale for portrait phones/tablets
+                (w / 430f).coerceIn(0.82f, 0.96f)
+            }
+        } else {
+            (state.settings.uiScalePercent / 100f).coerceIn(0.30f, 1.00f)
+        }
+    }
     val scaledDensity = remember(baseDensity, uiScale) {
         Density(
             density = baseDensity.density * uiScale,
@@ -219,9 +243,10 @@ fun BrowserScreen(
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val pressBackAgainText = stringResource(R.string.press_back_again_exit)
 
-    // Move focus to webpage automatically when leaving Home for a website
-    LaunchedEffect(activeTab.id, activeTab.isHome) {
-        if (!activeTab.isHome &&
+    // Move focus to webpage automatically when leaving Home in D-Pad mode
+    LaunchedEffect(activeTab.id, activeTab.isHome, state.settings.remoteNavMode) {
+        if (state.settings.remoteNavMode != RemoteNavMode.CURSOR &&
+            !activeTab.isHome &&
             state.activePanel == BrowserPanel.NONE &&
             !state.isEditingAddress &&
             !voiceState.isActive &&
@@ -309,7 +334,8 @@ fun BrowserScreen(
         !state.isFullscreenVideo
     val isDownloadPopupTakingFocus = showDownloadPopupBanner &&
         state.activePanel == BrowserPanel.NONE &&
-        !state.isEditingAddress
+        !state.isEditingAddress &&
+        state.settings.remoteNavMode != RemoteNavMode.CURSOR
     val isBackgroundBlocked = state.activePanel != BrowserPanel.NONE ||
         isModalBlockingDrawer ||
         isDownloadPopupTakingFocus
@@ -334,8 +360,8 @@ fun BrowserScreen(
         }
     }
 
-    LaunchedEffect(isBackgroundBlocked) {
-        if (wasBackgroundBlocked && !isBackgroundBlocked) {
+    LaunchedEffect(isBackgroundBlocked, state.settings.remoteNavMode) {
+        if (wasBackgroundBlocked && !isBackgroundBlocked && state.settings.remoteNavMode != RemoteNavMode.CURSOR) {
             withFrameNanos { }
             runCatching {
                 if (activeTab.isHome) homeFocusRequester.requestFocus()
@@ -620,6 +646,7 @@ fun BrowserScreen(
             onSetFastAdBlockEnabled = viewModel::setFastAdBlockEnabled,
             onSwitchToFastAdBlock = viewModel::switchToFastAdBlockMode,
             onAdjustZoom = viewModel::adjustTextZoom,
+            onSetAutoUiScale = viewModel::setAutoUiScale,
             onSetUiScalePercent = viewModel::setUiScalePercent,
             onAdjustUiScale = viewModel::adjustUiScale,
             onSetScreenOrientation = viewModel::setScreenOrientationMode,
@@ -636,6 +663,13 @@ fun BrowserScreen(
             onStartCaptureRemoteKey = viewModel::startCapturingRemoteKey,
             onEditRemoteKeySlot = viewModel::openRemoteActionPicker,
             onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
+            updateInfo = state.updateInfo,
+            isCheckingUpdate = state.isCheckingUpdate,
+            updateError = state.updateError,
+            onSetGithubVersionJsonUrl = viewModel::setGithubVersionJsonUrl,
+            onSetBetaUpdatesEnabled = viewModel::setBetaUpdatesEnabled,
+            onCheckForUpdates = viewModel::checkForAppUpdates,
+            onDownloadUpdate = viewModel::downloadAppUpdate,
             onShowStatus = viewModel::showStatus,
             modifier = Modifier
                 .focusProperties {
@@ -764,12 +798,28 @@ fun BrowserScreen(
             state.downloadPopup?.let { popup ->
                 DownloadPopupBanner(
                     popup = popup,
-                    takeFocus = isDownloadPopupTakingFocus,
+                    takeFocus = isDownloadPopupTakingFocus && state.settings.remoteNavMode != RemoteNavMode.CURSOR,
                     onDetailsClick = viewModel::openDownloadsFromPopup,
                     onDismiss = viewModel::dismissDownloadPopup,
                 )
             }
         }
+
+        // Global Virtual Mouse Cursor drawn over the entire window (Top Bar, Home, Web, and Drawers)
+        val showGlobalCursor = state.settings.remoteNavMode == RemoteNavMode.CURSOR &&
+            !state.isEditingAddress &&
+            !isModalBlockingDrawer &&
+            !state.isFullscreenVideo
+        VirtualCursorOverlay(
+            xFraction = state.cursorXFraction,
+            yFraction = state.cursorYFraction,
+            visible = showGlobalCursor,
+            isPrivate = activeTab.isPrivate,
+            clickSeq = state.cursorClickSeq,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(100f),
+        )
     }
     }
 }

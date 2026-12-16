@@ -138,7 +138,81 @@ fun DownloadsPanelContent(
             .testTag("downloads_panel_list"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Manual direct URL turbo downloader box
+        // Filter row + Clear completed
+        item(key = "downloads_filter_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DownloadFilter.entries.forEach { tab ->
+                    TvActionPill(
+                        label = tab.label,
+                        selected = filter == tab,
+                        onClick = { filter = tab },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (downloads.any {
+                        it.status == DownloadStatus.COMPLETED ||
+                            it.status == DownloadStatus.FAILED ||
+                            it.status == DownloadStatus.SENT_TO_ABDM
+                    }
+                ) {
+                    TvIconButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.downloads_clear_completed),
+                        onClick = onClearCompleted,
+                        size = 42.dp,
+                        focusColor = CrimsonAlert,
+                        modifier = Modifier.testTag("downloads_clear_completed_btn"),
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item(key = "downloads_empty_state") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp, horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(38.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.downloads_empty_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.downloads_empty_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                }
+            }
+        } else {
+            items(filtered, key = { "dl_${it.id}" }) { item ->
+                DownloadItemCard(
+                    item = item,
+                    isAbdmInstalled = isAbdmInstalled,
+                    onPause = { onPause(item.id) },
+                    onResume = { onResume(item.id) },
+                    onOpen = { onOpenFile(item) },
+                    onSendToAbdm = { onSendToAbdm(item) },
+                    onDelete = { onDelete(item) },
+                )
+            }
+        }
+
+        // Manual direct URL turbo downloader box (placed below downloaded/downloading files)
         item(key = "downloads_manual_input") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -258,80 +332,6 @@ fun DownloadsPanelContent(
                         )
                     }
                 }
-            }
-        }
-
-        // Filter row + Clear completed
-        item(key = "downloads_filter_row") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DownloadFilter.entries.forEach { tab ->
-                    TvActionPill(
-                        label = tab.label,
-                        selected = filter == tab,
-                        onClick = { filter = tab },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (downloads.any {
-                        it.status == DownloadStatus.COMPLETED ||
-                            it.status == DownloadStatus.FAILED ||
-                            it.status == DownloadStatus.SENT_TO_ABDM
-                    }
-                ) {
-                    TvIconButton(
-                        icon = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.downloads_clear_completed),
-                        onClick = onClearCompleted,
-                        size = 42.dp,
-                        focusColor = CrimsonAlert,
-                        modifier = Modifier.testTag("downloads_clear_completed_btn"),
-                    )
-                }
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            item(key = "downloads_empty_state") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp, horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = null,
-                        tint = TextMuted,
-                        modifier = Modifier.size(38.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.downloads_empty_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.downloads_empty_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                    )
-                }
-            }
-        } else {
-            items(filtered, key = { "dl_${it.id}" }) { item ->
-                DownloadItemCard(
-                    item = item,
-                    isAbdmInstalled = isAbdmInstalled,
-                    onPause = { onPause(item.id) },
-                    onResume = { onResume(item.id) },
-                    onOpen = { onOpenFile(item) },
-                    onSendToAbdm = { onSendToAbdm(item) },
-                    onDelete = { onDelete(item) },
-                )
             }
         }
     }

@@ -151,10 +151,13 @@ class BrowserRepository(
     suspend fun setShowToolbarDownloads(show: Boolean) = preferences.setShowToolbarDownloads(show)
     suspend fun setShowToolbarExtensions(show: Boolean) = preferences.setShowToolbarExtensions(show)
     suspend fun setShowToolbarTabs(show: Boolean) = preferences.setShowToolbarTabs(show)
+    suspend fun setAutoUiScale(enabled: Boolean) = preferences.setAutoUiScale(enabled)
     suspend fun setUiScalePercent(percent: Int) = preferences.setUiScalePercent(percent)
     suspend fun setHasSeenWebHint(seen: Boolean) = preferences.setHasSeenWebHint(seen)
     suspend fun setRemoteKeyBindings(bindings: Map<Int, RemoteKeyBinding>) =
         preferences.setRemoteKeyBindings(bindings)
+    suspend fun setGithubVersionJsonUrl(url: String) = preferences.setGithubVersionJsonUrl(url)
+    suspend fun setBetaUpdatesEnabled(enabled: Boolean) = preferences.setBetaUpdatesEnabled(enabled)
 
     private fun normalizeShortcutUrl(raw: String): String? {
         val trimmed = raw.trim()

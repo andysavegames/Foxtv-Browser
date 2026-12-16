@@ -18,6 +18,7 @@ import com.example.remote.RemoteAction
 import com.example.remote.RemoteKeyBinding
 import com.example.remote.RemoteKeyRegistry
 import com.example.remote.RemotePressType
+import com.example.updater.GitHubUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -939,6 +940,69 @@ class BrowserViewModel(
         }
     }
 
+    fun setAutoUiScale(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setAutoUiScale(enabled)
+            showStatus(if (enabled) "Browser UI Size: Auto (TV Screen)" else "Browser UI Size: Manual")
+        }
+    }
+
+    fun setGithubVersionJsonUrl(url: String) {
+        viewModelScope.launch {
+            repository.setGithubVersionJsonUrl(url)
+        }
+    }
+
+    fun setBetaUpdatesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setBetaUpdatesEnabled(enabled)
+            showStatus(if (enabled) "Beta Update Channel ON" else "Stable Update Channel")
+        }
+    }
+
+    fun checkForAppUpdates() {
+        val currentSettings = _uiState.value.settings
+        _uiState.update { it.copy(isCheckingUpdate = true, updateError = null) }
+        viewModelScope.launch {
+            GitHubUpdater.checkForUpdate(
+                versionJsonUrl = currentSettings.githubVersionJsonUrl,
+                includeBeta = currentSettings.betaUpdatesEnabled,
+            ).onSuccess { info ->
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateInfo = info,
+                        updateError = null,
+                    )
+                }
+                if (!info.isUpdateAvailable) {
+                    showStatus("Already on latest version (${info.versionName})")
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateError = err.message ?: "Failed to check updates",
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAppUpdate() {
+        val info = _uiState.value.updateInfo ?: return
+        startBuiltInDownload(
+            PendingDownloadRequest(
+                url = info.apkUrl,
+                fileName = "FoxTV-v${info.versionName}.apk",
+                mimeType = "application/vnd.android.package-archive",
+                contentLength = -1L,
+            )
+        )
+        _uiState.update { it.copy(activePanel = BrowserPanel.DOWNLOADS) }
+        showStatus("Downloading FoxTV v${info.versionName}…")
+    }
+
     fun setUiScalePercent(percent: Int) {
         val clamped = percent.coerceIn(30, 100)
         viewModelScope.launch {
@@ -948,7 +1012,9 @@ class BrowserViewModel(
     }
 
     fun adjustUiScale(delta: Int) {
-        val next = (_uiState.value.settings.uiScalePercent + delta).coerceIn(30, 100)
+        val current = _uiState.value.settings
+        val base = if (current.autoUiScale) 75 else current.uiScalePercent
+        val next = (base + delta).coerceIn(30, 100)
         setUiScalePercent(next)
     }
 
@@ -1371,16 +1437,13 @@ class BrowserViewModel(
         val currentX = state.cursorXFraction
         val currentY = state.cursorYFraction
 
-        if (dySign < 0 && currentY <= 0.02f) {
-            if (state.isToolbarHidden) {
-                lastToolbarToggleMs = System.currentTimeMillis()
-                _uiState.update { it.copy(isToolbarHidden = false) }
-            }
-            return true
+        if (dySign < 0 && currentY <= 0.02f && state.isToolbarHidden) {
+            lastToolbarToggleMs = System.currentTimeMillis()
+            _uiState.update { it.copy(isToolbarHidden = false) }
         }
 
-        val nextX = (currentX + dxSign * step).coerceIn(0.01f, 0.99f)
-        val nextY = (currentY + dySign * step).coerceIn(0.01f, 0.99f)
+        val nextX = (currentX + dxSign * step).coerceIn(0.008f, 0.992f)
+        val nextY = (currentY + dySign * step).coerceIn(0.008f, 0.992f)
 
         _uiState.update {
             it.copy(
@@ -1390,9 +1453,10 @@ class BrowserViewModel(
         }
 
         val activeTab = state.activeTab
-        if (!activeTab.isHome) {
+        val onWebpage = !activeTab.isHome && state.activePanel == BrowserPanel.NONE
+        if (onWebpage) {
             val scrollStep = (180 * repeatBoost).toInt()
-            if (dySign > 0 && nextY >= 0.86f) {
+            if (dySign > 0 && nextY >= 0.88f) {
                 if (state.settings.autoHideToolbar && !state.isToolbarHidden) {
                     val now = System.currentTimeMillis()
                     if (now - lastToolbarToggleMs >= 450L) {
@@ -1401,7 +1465,7 @@ class BrowserViewModel(
                     }
                 }
                 _webCommands.tryEmit(WebCommand.ScrollBy(activeTab.id, 0, scrollStep))
-            } else if (dySign < 0 && nextY <= 0.14f) {
+            } else if (dySign < 0 && nextY <= 0.14f && nextY >= 0.08f) {
                 if (state.settings.autoHideToolbar && state.isToolbarHidden) {
                     val now = System.currentTimeMillis()
                     if (now - lastToolbarToggleMs >= 450L) {
@@ -1415,9 +1479,14 @@ class BrowserViewModel(
         return false
     }
 
+    fun notifyCursorClicked() {
+        _uiState.update { it.copy(cursorClickSeq = it.cursorClickSeq + 1) }
+    }
+
     fun triggerCursorClick() {
         val state = _uiState.value
         val tab = state.activeTab
+        notifyCursorClicked()
         if (!tab.isHome) {
             _webCommands.tryEmit(
                 WebCommand.ClickAt(tab.id, state.cursorXFraction, state.cursorYFraction)

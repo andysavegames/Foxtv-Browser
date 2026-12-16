@@ -1,0 +1,12 @@
+{
+  "versionCode": 5,
+  "versionName": "2.4",
+  "apkUrl": "https://github.com/andysavegames/Foxtv-Browser/releases/latest/download/FoxTV-Android9-TV-32bit-armeabi-v7a.apk",
+  "changelog": "v2.4: Global Virtual Mouse across top toolbar, home & web; auto TV resolution UI scaling; R8 optimization; Paste link moved below downloads; GitHub version.json updater with Beta channel & Unknown APK install permission.",
+  "beta": {
+    "versionCode": 5,
+    "versionName": "2.4",
+    "apkUrl": "https://github.com/andysavegames/Foxtv-Browser/releases/latest/download/FoxTV-Android9-TV-32bit-armeabi-v7a.apk",
+    "changelog": "v2.4: Latest build with global Virtual Mouse, auto TV scaling, and GitHub updater."
+  }
+}

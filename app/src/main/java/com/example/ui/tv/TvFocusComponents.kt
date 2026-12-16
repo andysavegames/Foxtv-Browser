@@ -132,7 +132,7 @@ fun TvFocusableSurface(
         modifier = modifier
             .zIndex(if (isFocused) 4f else 0f)
             .scale(scale)
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
             .onFocusChanged { focusState ->
                 val focusedNow = focusState.isFocused
                 isFocused = focusedNow
@@ -173,7 +173,7 @@ fun TvIconButton(
     active: Boolean = false,
     tint: Color? = null,
     focusColor: Color = EmberOrange,
-    size: Dp = 48.dp,
+    size: Dp = 40.dp,
 ) {
     TvFocusableSurface(
         onClick = onClick,
@@ -184,7 +184,7 @@ fun TvIconButton(
         containerColor = if (active) focusColor.copy(alpha = 0.18f) else ElevatedSlate.copy(alpha = 0.85f),
         focusedContainerColor = focusColor.copy(alpha = 0.25f),
         focusBorderColor = focusColor,
-        focusedScale = 1.1f,
+        focusedScale = 1.08f,
     ) { isFocused ->
         val resolvedTint = when {
             !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
@@ -197,7 +197,7 @@ fun TvIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = resolvedTint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(19.dp),
         )
     }
 }
@@ -223,19 +223,19 @@ fun TvActionPill(
         containerColor = containerColor,
         focusedContainerColor = focusColor.copy(alpha = 0.24f),
         focusBorderColor = focusColor,
-        focusedScale = 1.06f,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        focusedScale = 1.04f,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
     ) { isFocused ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (isFocused || selected) focusColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             Text(

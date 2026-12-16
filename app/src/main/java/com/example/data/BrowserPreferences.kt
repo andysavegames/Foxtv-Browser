@@ -50,6 +50,7 @@ data class BrowserSettings(
     // Display & Toolbar Preferences
     val screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
     val autoHideToolbar: Boolean = false,
+    val autoUiScale: Boolean = true,
     val uiScalePercent: Int = 100,
     val hasSeenWebHint: Boolean = false,
     val showToolbarNavMode: Boolean = true,
@@ -60,6 +61,9 @@ data class BrowserSettings(
     val showToolbarTabs: Boolean = true,
     // Custom TV Remote Button Remappings (keyCode -> Press / Press & Hold)
     val remoteKeyBindings: Map<Int, RemoteKeyBinding> = emptyMap(),
+    // GitHub App Updater
+    val githubVersionJsonUrl: String = com.example.updater.GitHubUpdater.DEFAULT_VERSION_JSON_URL,
+    val betaUpdatesEnabled: Boolean = false,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -88,6 +92,7 @@ class BrowserPreferences(private val context: Context) {
         val ORGANIZE_DOWNLOADS_BY_CATEGORY = booleanPreferencesKey("organize_downloads_by_category")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
         val AUTO_HIDE_TOOLBAR = booleanPreferencesKey("auto_hide_toolbar")
+        val AUTO_UI_SCALE = booleanPreferencesKey("auto_ui_scale")
         val UI_SCALE_PERCENT = intPreferencesKey("ui_scale_percent")
         val HAS_SEEN_WEB_HINT = booleanPreferencesKey("has_seen_web_hint")
         val SHOW_TOOLBAR_NAV_MODE = booleanPreferencesKey("show_toolbar_nav_mode")
@@ -97,6 +102,8 @@ class BrowserPreferences(private val context: Context) {
         val SHOW_TOOLBAR_EXTENSIONS = booleanPreferencesKey("show_toolbar_extensions")
         val SHOW_TOOLBAR_TABS = booleanPreferencesKey("show_toolbar_tabs")
         val REMOTE_KEY_BINDINGS = stringPreferencesKey("remote_key_bindings")
+        val GITHUB_VERSION_JSON_URL = stringPreferencesKey("github_version_json_url")
+        val BETA_UPDATES_ENABLED = booleanPreferencesKey("beta_updates_enabled")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
@@ -143,6 +150,7 @@ class BrowserPreferences(private val context: Context) {
                 ?.let { runCatching { ScreenOrientationMode.valueOf(it) }.getOrNull() }
                 ?: ScreenOrientationMode.AUTO,
             autoHideToolbar = prefs[Keys.AUTO_HIDE_TOOLBAR] ?: false,
+            autoUiScale = prefs[Keys.AUTO_UI_SCALE] ?: true,
             uiScalePercent = (prefs[Keys.UI_SCALE_PERCENT] ?: 100).coerceIn(30, 100),
             hasSeenWebHint = prefs[Keys.HAS_SEEN_WEB_HINT] ?: false,
             showToolbarNavMode = prefs[Keys.SHOW_TOOLBAR_NAV_MODE] ?: true,
@@ -152,6 +160,10 @@ class BrowserPreferences(private val context: Context) {
             showToolbarExtensions = prefs[Keys.SHOW_TOOLBAR_EXTENSIONS] ?: true,
             showToolbarTabs = prefs[Keys.SHOW_TOOLBAR_TABS] ?: true,
             remoteKeyBindings = RemoteKeyRegistry.decodeBindings(prefs[Keys.REMOTE_KEY_BINDINGS].orEmpty()),
+            githubVersionJsonUrl = prefs[Keys.GITHUB_VERSION_JSON_URL]
+                ?.takeIf { it.isNotBlank() }
+                ?: com.example.updater.GitHubUpdater.DEFAULT_VERSION_JSON_URL,
+            betaUpdatesEnabled = prefs[Keys.BETA_UPDATES_ENABLED] ?: false,
         )
     }
 
@@ -273,8 +285,15 @@ class BrowserPreferences(private val context: Context) {
         context.browserDataStore.edit { it[Keys.SHOW_TOOLBAR_TABS] = show }
     }
 
+    suspend fun setAutoUiScale(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.AUTO_UI_SCALE] = enabled }
+    }
+
     suspend fun setUiScalePercent(percent: Int) {
-        context.browserDataStore.edit { it[Keys.UI_SCALE_PERCENT] = percent.coerceIn(30, 100) }
+        context.browserDataStore.edit {
+            it[Keys.AUTO_UI_SCALE] = false
+            it[Keys.UI_SCALE_PERCENT] = percent.coerceIn(30, 100)
+        }
     }
 
     suspend fun setHasSeenWebHint(seen: Boolean) {
@@ -285,5 +304,17 @@ class BrowserPreferences(private val context: Context) {
         context.browserDataStore.edit {
             it[Keys.REMOTE_KEY_BINDINGS] = RemoteKeyRegistry.encodeBindings(bindings)
         }
+    }
+
+    suspend fun setGithubVersionJsonUrl(url: String) {
+        context.browserDataStore.edit {
+            it[Keys.GITHUB_VERSION_JSON_URL] = url.trim().ifBlank {
+                com.example.updater.GitHubUpdater.DEFAULT_VERSION_JSON_URL
+            }
+        }
+    }
+
+    suspend fun setBetaUpdatesEnabled(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.BETA_UPDATES_ENABLED] = enabled }
     }
 }

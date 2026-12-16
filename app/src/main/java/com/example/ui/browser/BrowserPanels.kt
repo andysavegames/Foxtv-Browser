@@ -1,7 +1,10 @@
 package com.example.ui.browser
 
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -123,6 +126,13 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.tv.TvActionPill
 import com.example.ui.tv.TvFocusableSurface
 import com.example.ui.tv.TvIconButton
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VerifiedUser
+import com.example.BuildConfig
+import com.example.updater.AppUpdateInfo
 import com.example.viewmodel.BrowserPanel
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.CursorSpeed
@@ -203,6 +213,7 @@ fun BrowserDrawerOverlay(
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetAutoUiScale: (Boolean) -> Unit,
     onSetUiScalePercent: (Int) -> Unit,
     onAdjustUiScale: (Int) -> Unit,
     onSetShowToolbarNavMode: (Boolean) -> Unit,
@@ -217,6 +228,13 @@ fun BrowserDrawerOverlay(
     onStartCaptureRemoteKey: () -> Unit,
     onEditRemoteKeySlot: (Int, RemotePressType) -> Unit,
     onResetRemoteKeyBindings: () -> Unit,
+    updateInfo: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    updateError: String?,
+    onSetGithubVersionJsonUrl: (String) -> Unit,
+    onSetBetaUpdatesEnabled: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onShowStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -244,9 +262,10 @@ fun BrowserDrawerOverlay(
             ) {
                 val closeFocusRequester = remember { FocusRequester() }
                 var hasFocusInside by remember { mutableStateOf(false) }
+                val isCursorMode = settings.remoteNavMode == RemoteNavMode.CURSOR
 
-                LaunchedEffect(visible, panel) {
-                    if (visible) {
+                LaunchedEffect(visible, panel, isCursorMode) {
+                    if (visible && !isCursorMode) {
                         withFrameNanos { }
                         if (!hasFocusInside) {
                             runCatching { closeFocusRequester.requestFocus() }
@@ -469,6 +488,7 @@ fun BrowserDrawerOverlay(
                                     onAdjustZoom = onAdjustZoom,
                                     onSetScreenOrientation = onSetScreenOrientation,
                                     onSetAutoHideToolbar = onSetAutoHideToolbar,
+                                    onSetAutoUiScale = onSetAutoUiScale,
                                     onSetUiScalePercent = onSetUiScalePercent,
                                     onAdjustUiScale = onAdjustUiScale,
                                     onSetShowToolbarNavMode = onSetShowToolbarNavMode,
@@ -486,6 +506,13 @@ fun BrowserDrawerOverlay(
                                     onOpenCustomizeHome = { onSwitchPanel(BrowserPanel.CUSTOMIZE_HOME) },
                                     onOpenRemoteGuide = { onSwitchPanel(BrowserPanel.REMOTE_GUIDE) },
                                     onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
+                                    updateInfo = updateInfo,
+                                    isCheckingUpdate = isCheckingUpdate,
+                                    updateError = updateError,
+                                    onSetGithubVersionJsonUrl = onSetGithubVersionJsonUrl,
+                                    onSetBetaUpdatesEnabled = onSetBetaUpdatesEnabled,
+                                    onCheckForUpdates = onCheckForUpdates,
+                                    onDownloadUpdate = onDownloadUpdate,
                                 )
                                 BrowserPanel.REMOTE_GUIDE -> RemoteGuideContent(
                                     onOpenRemoteKeymap = { onSwitchPanel(BrowserPanel.REMOTE_KEYMAP) },
@@ -910,6 +937,7 @@ private enum class SettingsGroup {
     NAVIGATION,
     PRIVACY,
     DOWNLOADS,
+    UPDATES,
 }
 
 @Composable
@@ -926,6 +954,7 @@ private fun SettingsPanelContent(
     onAdjustZoom: (Int) -> Unit,
     onSetScreenOrientation: (ScreenOrientationMode) -> Unit,
     onSetAutoHideToolbar: (Boolean) -> Unit,
+    onSetAutoUiScale: (Boolean) -> Unit,
     onSetUiScalePercent: (Int) -> Unit,
     onAdjustUiScale: (Int) -> Unit,
     onSetShowToolbarNavMode: (Boolean) -> Unit,
@@ -943,6 +972,13 @@ private fun SettingsPanelContent(
     onOpenCustomizeHome: () -> Unit,
     onOpenRemoteGuide: () -> Unit,
     onOpenRemoteKeymap: () -> Unit,
+    updateInfo: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    updateError: String?,
+    onSetGithubVersionJsonUrl: (String) -> Unit,
+    onSetBetaUpdatesEnabled: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
 ) {
     var expandedGroup by remember { mutableStateOf<SettingsGroup?>(null) }
     var searchEngineDropdownExpanded by remember { mutableStateOf(false) }
@@ -1084,18 +1120,19 @@ private fun SettingsPanelContent(
 
         // 1. Display & Interface (UI Size, Orientation, Text Scale, Desktop Mode)
         item(key = "settings_group_display") {
+            val uiScaleLabel = if (settings.autoUiScale) "Auto (TV)" else "${settings.uiScalePercent}%"
             SettingsDropdownGroup(
                 title = stringResource(R.string.settings_group_display),
-                summary = "${settings.uiScalePercent}% UI • ${settings.screenOrientationMode.label} • ${settings.textZoomPercent}% Text",
+                summary = "$uiScaleLabel UI • ${settings.screenOrientationMode.label} • ${settings.textZoomPercent}% Text",
                 icon = Icons.Rounded.Tune,
                 expanded = expandedGroup == SettingsGroup.DISPLAY,
                 onToggle = { toggleGroup(SettingsGroup.DISPLAY) },
                 testTag = "settings_group_display",
             ) {
-                // Browser UI Size (30% - 100%)
-                SectionLabel("${stringResource(R.string.settings_ui_scale_title)} (${settings.uiScalePercent}%)")
+                // Browser UI Size (Auto TV Resolution + Manual Presets 50% - 100%)
+                SectionLabel("${stringResource(R.string.settings_ui_scale_title)} ($uiScaleLabel)")
                 Text(
-                    text = stringResource(R.string.settings_ui_scale_subtitle),
+                    text = "Auto scales UI to fit your TV resolution & screen size, or pick a manual size.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
@@ -1103,10 +1140,18 @@ private fun SettingsPanelContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf(30, 50, 75, 100).forEach { preset ->
+                    TvActionPill(
+                        label = "Auto",
+                        selected = settings.autoUiScale,
+                        onClick = { onSetAutoUiScale(true) },
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .testTag("settings_ui_scale_auto"),
+                    )
+                    listOf(55, 70, 85, 100).forEach { preset ->
                         TvActionPill(
                             label = "$preset%",
-                            selected = settings.uiScalePercent == preset,
+                            selected = !settings.autoUiScale && settings.uiScalePercent == preset,
                             onClick = { onSetUiScalePercent(preset) },
                             modifier = Modifier
                                 .weight(1f)
@@ -1122,12 +1167,12 @@ private fun SettingsPanelContent(
                     TvIconButton(
                         icon = Icons.Rounded.Remove,
                         contentDescription = "Decrease browser UI size",
-                        enabled = settings.uiScalePercent > 30,
+                        enabled = settings.autoUiScale || settings.uiScalePercent > 30,
                         onClick = { onAdjustUiScale(-5) },
                         modifier = Modifier.testTag("settings_ui_scale_minus"),
                     )
                     Text(
-                        text = "${settings.uiScalePercent}%",
+                        text = uiScaleLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
@@ -1135,7 +1180,7 @@ private fun SettingsPanelContent(
                     TvIconButton(
                         icon = Icons.Rounded.Add,
                         contentDescription = "Increase browser UI size",
-                        enabled = settings.uiScalePercent < 100,
+                        enabled = settings.autoUiScale || settings.uiScalePercent < 100,
                         onClick = { onAdjustUiScale(5) },
                         modifier = Modifier.testTag("settings_ui_scale_plus"),
                     )
@@ -1766,6 +1811,165 @@ private fun SettingsPanelContent(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_delete_permanent"),
+                    )
+                }
+            }
+        }
+
+        // 6. App Updates & Unknown APK Install Permission (GitHub version.json)
+        item(key = "settings_group_updates") {
+            val context = LocalContext.current
+            var versionUrlDraft by remember(settings.githubVersionJsonUrl) {
+                mutableStateOf(settings.githubVersionJsonUrl)
+            }
+            val canInstallUnknownApks = remember(expandedGroup) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.packageManager.canRequestPackageInstalls()
+                } else {
+                    true
+                }
+            }
+
+            SettingsDropdownGroup(
+                title = "App Updates & APK Permission",
+                summary = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) • " +
+                    if (canInstallUnknownApks) "APK Install Allowed" else "Permission Required",
+                icon = Icons.Rounded.SystemUpdate,
+                accentColor = EmeraldSafe,
+                expanded = expandedGroup == SettingsGroup.UPDATES,
+                onToggle = { toggleGroup(SettingsGroup.UPDATES) },
+                testTag = "settings_group_updates",
+            ) {
+                // Unknown APK Install Permission
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = if (canInstallUnknownApks) EmeraldSafe else SolarAmber,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Unknown APK Install Permission",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (canInstallUnknownApks) {
+                                "Allowed — can install downloaded APKs & updates"
+                            } else {
+                                "Required to install APK updates from Download Manager"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (canInstallUnknownApks) EmeraldSafe else SolarAmber,
+                        )
+                    }
+                    TvActionPill(
+                        label = if (canInstallUnknownApks) "Settings" else "Allow",
+                        selected = !canInstallUnknownApks,
+                        focusColor = if (canInstallUnknownApks) TextSecondary else EmeraldSafe,
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_unknown_apk_permission_btn"),
+                    )
+                }
+
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                // GitHub version.json URL + Beta toggle
+                SectionLabel("GitHub version.json Raw URL")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ObsidianMidnight.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    BasicTextField(
+                        value = versionUrlDraft,
+                        onValueChange = {
+                            versionUrlDraft = it
+                            onSetGithubVersionJsonUrl(it)
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(EmberOrange),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_version_json_url_input"),
+                    )
+                }
+
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = "Beta Version Channel",
+                    subtitle = "Check beta pre-release updates alongside stable releases",
+                    checked = settings.betaUpdatesEnabled,
+                    onToggle = { onSetBetaUpdatesEnabled(!settings.betaUpdatesEnabled) },
+                    accentColor = AuroraViolet,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvActionPill(
+                        label = if (isCheckingUpdate) "Checking…" else "Check for Updates",
+                        icon = Icons.Rounded.SystemUpdate,
+                        selected = true,
+                        focusColor = EmberOrange,
+                        onClick = {
+                            if (!isCheckingUpdate) {
+                                onSetGithubVersionJsonUrl(versionUrlDraft)
+                                onCheckForUpdates()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_check_updates_btn"),
+                    )
+                    if (updateInfo?.isUpdateAvailable == true) {
+                        TvActionPill(
+                            label = "Download v${updateInfo.versionName}",
+                            icon = Icons.Rounded.Download,
+                            selected = true,
+                            focusColor = EmeraldSafe,
+                            onClick = onDownloadUpdate,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_download_update_btn"),
+                        )
+                    }
+                }
+
+                if (updateError != null) {
+                    Text(
+                        text = "Update error: $updateError",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonAlert,
+                    )
+                } else if (updateInfo != null) {
+                    val channelLabel = if (updateInfo.isBeta) "[BETA]" else "[STABLE]"
+                    Text(
+                        text = if (updateInfo.isUpdateAvailable) {
+                            "$channelLabel Update v${updateInfo.versionName} available — ${updateInfo.changelog}"
+                        } else {
+                            "$channelLabel Up to date (v${updateInfo.versionName})"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updateInfo.isUpdateAvailable) EmeraldSafe else TextSecondary,
                     )
                 }
             }

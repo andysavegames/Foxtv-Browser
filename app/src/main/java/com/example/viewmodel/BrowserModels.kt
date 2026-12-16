@@ -7,6 +7,7 @@ import com.example.gecko.ExtensionInstallPrompt
 import com.example.gecko.InstalledExtensionUi
 import com.example.remote.RemoteAction
 import com.example.remote.RemotePressType
+import com.example.updater.AppUpdateInfo
 import java.util.UUID
 
 enum class SearchEngine(val label: String, val searchUrlTemplate: String) {
@@ -180,6 +181,7 @@ data class BrowserUiState(
     val isToolbarHidden: Boolean = false,
     val cursorXFraction: Float = 0.5f,
     val cursorYFraction: Float = 0.45f,
+    val cursorClickSeq: Int = 0,
     val isWebFocused: Boolean = false,
     val statusBanner: String? = null,
     val downloadPopup: DownloadPopupState? = null,
@@ -189,6 +191,9 @@ data class BrowserUiState(
     val editingRemoteKeySlot: RemoteKeyEditTarget? = null,
     val customCapturedKeyCodes: List<Int> = emptyList(),
     val remoteShortcutFeedback: RemoteShortcutFeedback? = null,
+    val updateInfo: AppUpdateInfo? = null,
+    val isCheckingUpdate: Boolean = false,
+    val updateError: String? = null,
 ) {
     val activeTab: BrowserTab
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()

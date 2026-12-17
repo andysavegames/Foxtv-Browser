@@ -11,8 +11,6 @@
 
 ## Screenshots
 
-> **Note:** Add your TV screenshots into `docs/screenshots/` using the filenames below and they will render automatically here.
-
 | Home & Speed Dial | Web Browsing & Virtual Mouse |
 | :---: | :---: |
 | ![Home Speed Dial](docs/screenshots/home.png) | ![Virtual Mouse Browsing](docs/screenshots/browser-mouse.png) |

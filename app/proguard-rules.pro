@@ -8,3 +8,5 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn retrofit2.**
+-dontwarn java.beans.**
+-dontwarn org.yaml.snakeyaml.**

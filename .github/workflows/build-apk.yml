@@ -106,10 +106,12 @@ jobs:
           CERT_32=$("$APKSIGNER" verify --verbose --print-certs dist/FoxTV-Android9-TV-32bit-armeabi-v7a.apk)
           CERT_64=$("$APKSIGNER" verify --verbose --print-certs dist/FoxTV-AndroidTV-64bit-arm64-v8a.apk)
 
-          SHA_32=$(printf '%s\n' "$CERT_32" | grep 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
-          SHA_64=$(printf '%s\n' "$CERT_64" | grep 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
+          SHA_32=$(printf '%s\n' "$CERT_32" | grep -i 'certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
+          SHA_64=$(printf '%s\n' "$CERT_64" | grep -i 'certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}')
 
           if [ -z "$SHA_32" ] || [ "$SHA_32" != "$SHA_64" ]; then
+            echo "$CERT_32"
+            echo "$CERT_64"
             echo "::error::APK signature mismatch between 32-bit (${SHA_32}) and 64-bit (${SHA_64}) builds."
             exit 1
           fi
